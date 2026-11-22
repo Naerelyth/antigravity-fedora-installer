@@ -217,7 +217,7 @@ async function checkLoadingLayout(source) {
 // Model Electron clearing WebContentsView.webContents after contents destruction.
 // Exercise the real appearance disposer together with the transformed upstream.
 async function checkLoadingClose(source) {
-    for (const phase of ["before-load", "waiting-theme", "after-handoff"]) {
+    for (const phase of ["before-load", "waiting-theme", "after-handoff", "ssh-handoff"]) {
         const win = new EventEmitter(), root = new EventEmitter();
         let child, destroyed = false, closes = 0, releaseTheme;
         const ready = new Promise(resolve => { releaseTheme = resolve; });
@@ -239,8 +239,9 @@ async function checkLoadingClose(source) {
             assert.equal(name, "./startupAppearance");
             return { prepareLoadingView, waitForPaintedTheme: () => ready };
         } });
-        exports.attachLoadingOverlay(win, "#cccccc", "#101010");
+        exports.attachLoadingOverlay(win, "#cccccc", "#101010", { waitForHubTheme: phase !== "ssh-handoff" });
         if (phase !== "before-load") win.webContents.emit("did-finish-load");
+        if (phase === "ssh-handoff") assert.equal(closes, 1, "SSH pages hand off at document load");
         if (phase === "after-handoff") { releaseTheme(); await new Promise(setImmediate); }
         destroyed = true;
         assert.doesNotThrow(() => win.emit("closed"), phase);

@@ -8,19 +8,19 @@ const path = require("node:path");
 
 const TARGET_HASHES = {
     utils: {
-        current: "0c4d101773515c827dd91c3b60bdcc4a04591758bb9b4280c46350987c7d17dd",
-        patched: "546815edb915314537c001627edce030ad2a5b12f9d609e6ecc71dfdf0effe7f",
+        current: "68576e63765047faf7d7ecc6247fbae8d73f072aa32eddb19ce6311cccd29a6c",
+        patched: "86af91e7facc69077074fcbc5e726012a436eaa5b97e50c5a6ad99c71fec7610",
     },
     ipcHandlers: {
-        current: "e45b442a3e8a55e521ead048bb858a1bbe8c282e1a5f9d7fab9366b843a44ead",
-        patched: "f9bc05c14a2a671794492e1a7f3212cb564de2cac96e2464fc463d64af0a64b9",
+        current: "78c68796bf3a3a162aa2a9852e4fc534ae91a049fee72d5541cdb4e2b4efcfaa",
+        patched: "e5af9f0dea5347f98ab33690d636ca75d0fc644756a7d15dd57e28bd12745dde",
     },
 };
 const WINDOW_CONTROLS_SHA256 = "9f1ca009ede6f1ebbe232eae094d149bf81402d68b7051b512d8762c5a21d73e";
 const BEFORE_SHARED_BACKGROUND_SHA256 = "d04bf40880896960bb9180e3e14845de43650f49b7b921bc5c75c2a31fe5b25e";
 const BEFORE_HEIGHT_FIX_SHA256 = "fe202eb8bbf87bd94de98aa04cb24a5a43c8bf5937e5b3b75e08a131d0aa3c52";
 const PREVIOUS_WINDOW_CONTROLS_SHA256 = "de2b464a7400f5271fd91b2c59d844f489933cc3f3444035c98a3e2d21837274";
-const LOADING_THEME_UTILS_SHA256 = "82f7089e178ae7350f69de08876e5cef014efc2784f44971be06f9291cb75aea";
+const LOADING_THEME_UTILS_SHA256 = "57b40cd10280c49dccff363df14cafd5846cceaa9c5ff5c555e974656cfb1dff";
 const LOADING_OVERLAY_SHA256 = "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f";
 const MODAL_SYNC_SHA256 = "187a2b7d9d1d2edb596431b6f5925d64596d8c1eecdf6371bb41d185f3dcff39";
 const BEFORE_TRANSPARENT_SYNC_SHA256 = "b551230683ed152a3ae4ed718d073002dfe416fae3a18c46cbd2f11cc40dcf94";
@@ -39,7 +39,7 @@ function countOccurrences(source, needle) {
 }
 
 function transformPreload(source) {
-    const originalHash = "8457dc1fe5fa34ff138e041923a66b852e0a6fb1623b9aedcfb80f15dd98e9d7";
+    const originalHash = "2f1e963bbcbcb47426597c89667f85c415f1a09e8fc8b0e903a4e1f8baeb41dc";
     const modalSource = fs.readFileSync(path.join(__dirname, "payload", "modalThemeSync.js"), "utf8");
     if (sha256Content(modalSource) !== MODAL_SYNC_SHA256) throw new Error("Unsupported modal sync payload SHA-256");
     const bridge = "\nconst windowControlsModalSync = installModalThemeSync(options => electron_1.ipcRenderer.invoke('window:set-title-bar-overlay', options));\n";
@@ -157,8 +157,8 @@ function transformIpcHandlers(source) {
     );
     result = replaceExactly(
         result,
-        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (_event, options) => {\n        const win = getTargetHubWindow();\n        if (win && process.platform === 'win32') {\n            win.setTitleBarOverlay({\n                color: options.color,\n                symbolColor: options.symbolColor,\n                height: 30,\n            });\n        }\n    });",
-        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (_event, options) => {\n        const win = (0, utils_1.resolveHubWindowFromWebContents)(_event.sender);\n        if (win && (0, utils_1.getHubWebContents)(win) === _event.sender) {\n            (0, windowControls_1.updateWindowControls)(win, options);\n        }\n    });",
+        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        const win = getTargetHubWindow(event?.sender);\n        if (win && process.platform === 'win32') {\n            win.setTitleBarOverlay({\n                color: options.color,\n                symbolColor: options.symbolColor,\n                height: 30,\n            });\n        }\n    });",
+        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        const win = windowForSender(event.sender);\n        if (win && (0, utils_1.getHubWebContents)(win) === event.sender) {\n            (0, windowControls_1.updateWindowControls)(win, options);\n        }\n    });",
         "titlebar IPC handler",
     );
     if (sha256Content(result) !== TARGET_HASHES.ipcHandlers.patched) {
@@ -169,7 +169,7 @@ function transformIpcHandlers(source) {
 
 function transformHubZoom(source) {
     const { locked, replaceOnce } = require("../asar-patches/contracts");
-    return locked(Buffer.from(source), "32a51e8801c984dc5b841777f9e276b4e3a22334f782c09c6b098b0330081d96", "28616c79dbdd3f3189b479cc6b20ba08e63a584b5e62d8e815d51ef5f55ceb3f", text => {
+    return locked(Buffer.from(source), "4ae0db506d760aad94afeed4698a2052a0e953d7468e257e4daa3d9e36e3691f", "369b4b601d7ea3b352f4024089625bcbdbf4a82017ae79bc2be4369fb4f7b27b", text => {
         text = replaceOnce(text, 'const utils_1 = require("./utils");', 'const utils_1 = require("./utils");\nconst windowControls_1 = require("./windowControls");');
         return replaceOnce(text, '    hubContents.setZoomLevel?.(newLevel);', '    hubContents.setZoomLevel?.(newLevel);\n    (0, windowControls_1.updateWindowControls)(win);');
     }).toString();

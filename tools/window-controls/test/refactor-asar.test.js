@@ -131,6 +131,7 @@ test("actual createWindow shares loading colors from construction through render
                 if (id === "./paths") return { getSettingsPbPath: () => "settings", getAppStoragePath: () => "storage" };
                 if (id === "./wsl") return { getActiveWslDistro: () => undefined };
                 if (id === "./keybindings") return { registerKeybindings() {} };
+                if (id === "./computer/previewViewers") return { registerPreviewViewer() {} };
                 if (id === "./loadingOverlay") return loadingExports;
                 return {};
             },
@@ -164,7 +165,7 @@ test("transforms the verified Antigravity contracts and is idempotent", () => {
     assert.match(patchedUtils, /installWindowControls/);
     assert.match(patchedUtils, /setZoomLevel\(level\);\n\s+\(0, windowControls_1\.updateWindowControls\)\(win\)/);
     assert.doesNotMatch(patchedUtils, /height: 30/);
-    assert.match(patchedIpc, /resolveHubWindowFromWebContents\)\(_event\.sender\)/);
+    assert.match(patchedIpc, /windowForSender\(event\.sender\)/);
     assert.match(patchedIpc, /updateWindowControls/);
     assert.equal((patchedIpc.match(/windowControls_1\.updateWindowControls/g) || []).length, 1);
     assert.doesNotMatch(patchedIpc, /if \(win && process\.platform === 'win32'\)/);
@@ -187,6 +188,9 @@ test("shared Hub zoom refreshes the owning window before persisting, preserves a
         calls.length = 0; await exports.applyHubWindowZoom(win, action);
         assert.deepEqual(calls, [expected, "refresh", String(expected)]);
     }
+    calls.length = 0;
+    await exports.applyHubWindowZoom(win, "in", level => Math.min(level, 1));
+    assert.deepEqual(calls, [1, "refresh", "1"]);
 });
 
 test("titlebar IPC addresses the sending Hub, excluding guest contents and unrelated windows", async () => {
@@ -195,7 +199,8 @@ test("titlebar IPC addresses the sending Hub, excluding guest contents and unrel
     const end = source.indexOf("    electron_1.ipcMain.handle('window:minimize'", start);
     const hubA = {}, hubB = {}, guest = {}, winA = {}, winB = {}, calls = [];
     let handler;
-    vm.runInNewContext(source.slice(start, end), {
+    const helper = source.slice(source.indexOf("function windowForSender("), source.indexOf("function localOnly("));
+    vm.runInNewContext(helper + source.slice(start, end), {
         electron_1: { ipcMain: { handle: (_name, fn) => { handler = fn; } } },
         utils_1: { resolveHubWindowFromWebContents: sender => sender === hubA ? winA : winB,
             getHubWebContents: win => win === winA ? hubA : hubB },
@@ -204,6 +209,7 @@ test("titlebar IPC addresses the sending Hub, excluding guest contents and unrel
     const options = { symbolColor: "#abcdef" };
     await handler({ sender: hubB }, options); await handler({ sender: hubA }, options);
     await handler({ sender: guest }, options);
+    await handler({ sender: { isDestroyed: () => true } }, options);
     assert.deepEqual(calls, [[winB, options], [winA, options]]);
 });
 

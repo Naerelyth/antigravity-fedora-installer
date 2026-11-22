@@ -7,20 +7,20 @@ module.exports = files => {
     const existing = files.get("dist/startupAppearance.js");
     if (existing && !existing.equals(payload)) throw new Error("Existing startup appearance payload drift");
     const utils = locked(files.get("dist/utils.js"),
-        "82f7089e178ae7350f69de08876e5cef014efc2784f44971be06f9291cb75aea", "debafe73cc43de34c42fc4f7ccbe0392242d76e110411a6f6b587d8c82ffda49", source => {
+        "57b40cd10280c49dccff363df14cafd5846cceaa9c5ff5c555e974656cfb1dff", "2159ad4764d128a15ed9b59b202f31cfebf8acaa8f3bd2cd353a2924634a0e18", source => {
             source = replaceOnce(source, 'const loadingOverlay_1 = require("./loadingOverlay");',
                 'const loadingOverlay_1 = require("./loadingOverlay");\nconst startupAppearance_1 = require("./startupAppearance");');
             source = replaceOnce(source,
                 "    const backgroundColor = isLight ? '#FAFAFA' : '#131313';\n    const foregroundColor = isLight ? '#383A42' : '#FAFAFA';",
                 "    const { backgroundColor, foregroundColor } = startupAppearance_1.startupColors((0, paths_1.getSettingsPbPath)(), isLight);");
-            source = replaceOnce(source, "    baseWin.contentView.addChildView(hubWcv);",
-                "    baseWin.contentView.addChildView(hubWcv);\n    startupAppearance_1.prepareWindowCorners(baseWin, [curtainView, hubWcv]);");
+            source = replaceOnce(source, "        baseWin.contentView.addChildView(hubWcv);",
+                "        baseWin.contentView.addChildView(hubWcv);\n        startupAppearance_1.prepareWindowCorners(baseWin, curtainView ? [curtainView, hubWcv] : [hubWcv]);");
             return replaceOnce(source,
                 "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor);",
-                "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor, {\n        settingsPath: (0, paths_1.getSettingsPbPath)(),\n        nativeTheme: electron_1.nativeTheme,\n        updateControls: colors => (0, windowControls_1.updateWindowControls)(win, { symbolColor: colors.foregroundColor }),\n    });");
+                "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor, {\n        waitForHubTheme: builtInBrowser,\n        settingsPath: (0, paths_1.getSettingsPbPath)(),\n        nativeTheme: electron_1.nativeTheme,\n        updateControls: colors => (0, windowControls_1.updateWindowControls)(win, { symbolColor: colors.foregroundColor }),\n    });");
         });
     const loading = locked(files.get("dist/loadingOverlay.js"),
-        "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f", "a9d520db6f4af092dcf9dfc00a297ac5c8dfd090908c3bade436ef61fda130a3", source => {
+        "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f", "fd31e7b63ea52488f1455b1debe376fe00769365986e7a622a1cdbb6d11731af", source => {
             source = replaceOnce(source, 'const electron_1 = require("electron");',
                 'const electron_1 = require("electron");\nconst startupAppearance_1 = require("./startupAppearance");');
             source = replaceOnce(source, "function attachLoadingOverlay(win, foregroundColor, backgroundColor) {",
@@ -34,7 +34,7 @@ module.exports = files => {
             source = replaceOnce(source, "win.on('resize', updateBounds);",
                 "win.contentView.on('bounds-changed', updateBounds);");
             source = replaceOnce(source, "    const cleanupOverlay = () => {",
-                "    const onLoaded = async () => {\n        await startupAppearance_1.waitForPaintedTheme(hubContents, () => disposeAppearance.backgroundColor ?? backgroundColor);\n        cleanupOverlay();\n    };\n    const cleanupOverlay = () => {");
+                "    const onLoaded = async () => {\n        if (appearanceOptions?.waitForHubTheme !== false) {\n            await startupAppearance_1.waitForPaintedTheme(hubContents, () => disposeAppearance.backgroundColor ?? backgroundColor);\n        }\n        cleanupOverlay();\n    };\n    const cleanupOverlay = () => {");
             source = replaceOnce(source, "        cleanedUp = true;",
                 "        cleanedUp = true;\n        disposeAppearance();");
             source = replaceOnce(source, "win.off?.('resize', updateBounds);",
