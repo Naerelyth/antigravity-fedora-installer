@@ -4,7 +4,7 @@
 
 构建过程会从 ASAR 内的 `package.json` 自动读取应用版本，并在修改前校验关键模块的完整 SHA-256。一旦检测到未适配的上游代码变更，构建会立即中止。整个流程不联网下载上游包、不修改原始归档，也不会自动安装软件。
 
-当前代码契约基线为 Antigravity 2.33.0。其他版本只要相关模块未发生契约漂移，同样可以通过校验；若校验失败，须先完成适配再打包。
+当前代码契约基线为 Antigravity 2.34.0。其他版本只要相关模块未发生契约漂移，同样可以通过校验；若校验失败，须先完成适配再打包。
 
 ## 功能
 
@@ -163,9 +163,9 @@ BROWSER_BIN=/usr/bin/chromium npm run test:browser
 
 ## 版本维护
 
-获取新版官方 tar 后直接运行 `bash build.sh`。RPM 版本号与输出目录名称均由包内元数据自动推导，无需手动修改 spec。正式版本如 `2.33.0` 会保持原样；预发布标识由 `scripts/rpm-version.js` 编码到 `~` 之后（例如 `2.16.0-beta-2` 映射为 `2.16.0~bgcgfhegbcndc`），使 RPM 版本比较遵循 SemVer 顺序。构建元数据 `+…` 不参与排序，原始版本字串会保留在 ASAR 和 `refactor.json` 中。
+获取新版官方 tar 后直接运行 `bash build.sh`。RPM 版本号与输出目录名称均由包内元数据自动推导，无需手动修改 spec。正式版本如 `2.34.0` 会保持原样；预发布标识由 `scripts/rpm-version.js` 编码到 `~` 之后（例如 `2.16.0-beta-2` 映射为 `2.16.0~bgcgfhegbcndc`），使 RPM 版本比较遵循 SemVer 顺序。构建元数据 `+…` 不参与排序，原始版本字串会保留在 ASAR 和 `refactor.json` 中。
 
-当前 2.33.0 契约校验 `dist/utils.js`、`dist/ipcHandlers.js`、`dist/hubZoom.js`、`dist/preload.js`、`dist/loadingOverlay.js`，以及本地 payload 和各阶段变换产物的完整 SHA-256。遇到未知漂移会立即拒绝构建，不提供跳过补丁或强制忽略校验的选项；底层窗口工具的 `--force` 仅允许覆盖已存在的输出文件，不能绕过契约校验，也禁止原地覆盖源 ASAR。
+当前 2.34.0 契约校验 `dist/utils.js`、`dist/ipcHandlers.js`、`dist/hubZoom.js`、`dist/preload.js`、`dist/loadingOverlay.js`，以及本地 payload 和各阶段变换产物的完整 SHA-256。遇到未知漂移会立即拒绝构建，不提供跳过补丁或强制忽略校验的选项；底层窗口工具的 `--force` 仅允许覆盖已存在的输出文件，不能绕过契约校验，也禁止原地覆盖源 ASAR。
 
 遇到上游版本漂移时，需先分析新版实现与补丁依赖，更新替换规则及精确的输入／输出哈希，通过全部回归测试与真实窗口验收后再重新打包。适配过程必须保留无关的上游行为，不得通过放宽校验来绕过失败。
 

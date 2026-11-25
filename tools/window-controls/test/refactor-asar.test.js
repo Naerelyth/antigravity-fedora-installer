@@ -94,7 +94,7 @@ test("actual createWindow shares loading colors from construction through render
             constructor(options) {
                 super(); this.options = options; this.calls = [];
                 this.views = [];
-                this.contentView = { addChildView: view => this.views.push(view), removeChildView() {} };
+                this.contentView = Object.assign(new EventEmitter(), { addChildView: view => this.views.push(view), removeChildView() {} });
                 this.webContents = new EventEmitter();
                 this.webContents.getZoomFactor = () => 1;
                 this.webContents.setWindowOpenHandler = () => {};
@@ -120,7 +120,7 @@ test("actual createWindow shares loading colors from construction through render
             exports: debugConsole, require: () => electron,
         });
         const exports = {};
-        vm.runInNewContext(source, { exports, __dirname, process: { platform: "linux" }, console,
+        vm.runInNewContext(source, { exports, __dirname, process: { platform: "linux", env: {} }, console, URL,
             require: id => {
                 if (id === "electron") return electron;
                 if (id === "./windowState") return { resolveInitialWindowState: () => ({ width: 800, height: 600 }), trackWindowState() {} };
@@ -132,6 +132,8 @@ test("actual createWindow shares loading colors from construction through render
                 if (id === "./wsl") return { getActiveWslDistro: () => undefined };
                 if (id === "./keybindings") return { registerKeybindings() {} };
                 if (id === "./computer/previewViewers") return { registerPreviewViewer() {} };
+                if (id === "./remote/windowBackends") return { isLocalAppWindow: () => true };
+                if (id === "./browserStream/captureWindow") return { disposeCaptureWindow() {} };
                 if (id === "./loadingOverlay") return loadingExports;
                 return {};
             },
@@ -150,6 +152,7 @@ test("actual createWindow shares loading colors from construction through render
             runtime.updateWindowControls(win, { color: "#281646", symbolColor: "#abcdef" });
             assert.equal(win.calls.at(-1).color, "#00000000");
             win.emit("closed");
+            assert.equal(win.contentView.listenerCount("bounds-changed"), 0);
         }
     }
 });
@@ -164,11 +167,11 @@ test("transforms the verified Antigravity contracts and is idempotent", () => {
     assert.match(patchedUtils, /createTitleBarOverlay/);
     assert.match(patchedUtils, /installWindowControls/);
     assert.match(patchedUtils, /setZoomLevel\(level\);\n\s+\(0, windowControls_1\.updateWindowControls\)\(win\)/);
-    assert.doesNotMatch(patchedUtils, /height: 30/);
+    assert.doesNotMatch(patchedUtils, /height: (?:30|windowState_1\.DEFAULT_TITLE_BAR_OVERLAY_HEIGHT)/);
     assert.match(patchedIpc, /windowForSender\(event\.sender\)/);
     assert.match(patchedIpc, /updateWindowControls/);
     assert.equal((patchedIpc.match(/windowControls_1\.updateWindowControls/g) || []).length, 1);
-    assert.doesNotMatch(patchedIpc, /if \(win && process\.platform === 'win32'\)/);
+    assert.doesNotMatch(patchedIpc, /win\.setTitleBarOverlay|titleBarOverlayHeight/);
     assert.equal(transformUtils(patchedUtils), patchedUtils);
     assert.equal(transformIpcHandlers(patchedIpc), patchedIpc);
 });

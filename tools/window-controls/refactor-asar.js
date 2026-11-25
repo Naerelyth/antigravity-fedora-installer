@@ -8,19 +8,19 @@ const path = require("node:path");
 
 const TARGET_HASHES = {
     utils: {
-        current: "68576e63765047faf7d7ecc6247fbae8d73f072aa32eddb19ce6311cccd29a6c",
-        patched: "86af91e7facc69077074fcbc5e726012a436eaa5b97e50c5a6ad99c71fec7610",
+        current: "b1a56e70e747389ee1143faba202ec4302fe6855cb77bc97d2c3a7fbbf372d1c",
+        patched: "9bacb695f5ac1c5b0875a760eea42d9680fd24b48bf6c78f0792d8d508f321c6",
     },
     ipcHandlers: {
-        current: "78c68796bf3a3a162aa2a9852e4fc534ae91a049fee72d5541cdb4e2b4efcfaa",
-        patched: "e5af9f0dea5347f98ab33690d636ca75d0fc644756a7d15dd57e28bd12745dde",
+        current: "a87ac1cd19ab946ccac8ed4c885db1057e897cc45fe4be97600912a89ea59a2e",
+        patched: "75d7ce42be76027ba34e1272a6b552f36bc248e48c6a36f7a17989c5594042e9",
     },
 };
 const WINDOW_CONTROLS_SHA256 = "9f1ca009ede6f1ebbe232eae094d149bf81402d68b7051b512d8762c5a21d73e";
 const BEFORE_SHARED_BACKGROUND_SHA256 = "d04bf40880896960bb9180e3e14845de43650f49b7b921bc5c75c2a31fe5b25e";
 const BEFORE_HEIGHT_FIX_SHA256 = "fe202eb8bbf87bd94de98aa04cb24a5a43c8bf5937e5b3b75e08a131d0aa3c52";
 const PREVIOUS_WINDOW_CONTROLS_SHA256 = "de2b464a7400f5271fd91b2c59d844f489933cc3f3444035c98a3e2d21837274";
-const LOADING_THEME_UTILS_SHA256 = "57b40cd10280c49dccff363df14cafd5846cceaa9c5ff5c555e974656cfb1dff";
+const LOADING_THEME_UTILS_SHA256 = "38635d903112ffc2a6604418caa1160d987734b9e4b3b5fc82bf7a44009a3037";
 const LOADING_OVERLAY_SHA256 = "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f";
 const MODAL_SYNC_SHA256 = "187a2b7d9d1d2edb596431b6f5925d64596d8c1eecdf6371bb41d185f3dcff39";
 const BEFORE_TRANSPARENT_SYNC_SHA256 = "b551230683ed152a3ae4ed718d073002dfe416fae3a18c46cbd2f11cc40dcf94";
@@ -39,7 +39,7 @@ function countOccurrences(source, needle) {
 }
 
 function transformPreload(source) {
-    const originalHash = "2f1e963bbcbcb47426597c89667f85c415f1a09e8fc8b0e903a4e1f8baeb41dc";
+    const originalHash = "d9641f990029ef095b6e93e76579b59de67c1ba56ba4ce84cb0429ecc9b6556a";
     const modalSource = fs.readFileSync(path.join(__dirname, "payload", "modalThemeSync.js"), "utf8");
     if (sha256Content(modalSource) !== MODAL_SYNC_SHA256) throw new Error("Unsupported modal sync payload SHA-256");
     const bridge = "\nconst windowControlsModalSync = installModalThemeSync(options => electron_1.ipcRenderer.invoke('window:set-title-bar-overlay', options));\n";
@@ -122,7 +122,7 @@ function transformBaseUtils(source) {
     );
     result = replaceExactly(
         result,
-        "        titleBarOverlay: isMacOS()\n            ? false\n            : {\n                color: backgroundColor,\n                symbolColor: foregroundColor,\n                height: 30,\n            },",
+        "        titleBarOverlay: isMacOS()\n            ? false\n            : {\n                color: backgroundColor,\n                symbolColor: foregroundColor,\n                height: windowState_1.DEFAULT_TITLE_BAR_OVERLAY_HEIGHT,\n            },",
         "        titleBarOverlay: isMacOS()\n            ? false\n            : (0, windowControls_1.createTitleBarOverlay)({ symbolColor: foregroundColor }),",
         "BrowserWindow titleBarOverlay",
     );
@@ -157,7 +157,7 @@ function transformIpcHandlers(source) {
     );
     result = replaceExactly(
         result,
-        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        const win = getTargetHubWindow(event?.sender);\n        if (win && process.platform === 'win32') {\n            win.setTitleBarOverlay({\n                color: options.color,\n                symbolColor: options.symbolColor,\n                height: 30,\n            });\n        }\n    });",
+        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        // The sender's own window: each window has its own overlay, and a theme\n        // change reaches every window's renderer, focused or not.\n        const win = windowForSender(event?.sender);\n        // Windows and Linux windows both get a native caption-button overlay\n        // (see createWindow in utils.ts), so keep them in sync; macOS has none.\n        if (win && !(0, utils_1.isMacOS)()) {\n            // Omit a missing height: Electron keeps the fields it isn't given, so\n            // a colors-only update must not reset a taller titlebar's buttons.\n            // The key is left out rather than set to `undefined`: Electron checks\n            // whether each field is present, and today an `undefined` one is only\n            // skipped because converting it to an int fails quietly.\n            const height = (0, windowState_1.titleBarOverlayHeight)(options.height);\n            win.setTitleBarOverlay({\n                color: options.color,\n                symbolColor: options.symbolColor,\n                ...(height !== undefined ? { height } : {}),\n            });\n        }\n    });",
         "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        const win = windowForSender(event.sender);\n        if (win && (0, utils_1.getHubWebContents)(win) === event.sender) {\n            (0, windowControls_1.updateWindowControls)(win, options);\n        }\n    });",
         "titlebar IPC handler",
     );

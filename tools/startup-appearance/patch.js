@@ -7,7 +7,7 @@ module.exports = files => {
     const existing = files.get("dist/startupAppearance.js");
     if (existing && !existing.equals(payload)) throw new Error("Existing startup appearance payload drift");
     const utils = locked(files.get("dist/utils.js"),
-        "57b40cd10280c49dccff363df14cafd5846cceaa9c5ff5c555e974656cfb1dff", "2159ad4764d128a15ed9b59b202f31cfebf8acaa8f3bd2cd353a2924634a0e18", source => {
+        "38635d903112ffc2a6604418caa1160d987734b9e4b3b5fc82bf7a44009a3037", "3f88efaf7f5c15949695d7c6f4c44bcdba71b5c1beb55b26a70ad4a355d71b49", source => {
             source = replaceOnce(source, 'const loadingOverlay_1 = require("./loadingOverlay");',
                 'const loadingOverlay_1 = require("./loadingOverlay");\nconst startupAppearance_1 = require("./startupAppearance");');
             source = replaceOnce(source,
