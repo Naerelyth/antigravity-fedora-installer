@@ -87,72 +87,86 @@ test("rejects loading page color drift without creating or replacing an output",
 
 test("actual createWindow shares loading colors from construction through renderer handoff on every open", () => {
     const source = transformUtils(readArchive(sourceAsar).extractFile("dist/utils.js").toString());
-    for (const themeMode of ["LIGHT", "DARK"]) {
-        const nativeTheme = new EventEmitter();
-        nativeTheme.shouldUseDarkColors = themeMode === "DARK";
-        class Window extends EventEmitter {
-            constructor(options) {
-                super(); this.options = options; this.calls = [];
-                this.views = [];
-                this.contentView = Object.assign(new EventEmitter(), { addChildView: view => this.views.push(view), removeChildView() {} });
-                this.webContents = new EventEmitter();
-                this.webContents.getZoomFactor = () => 1;
-                this.webContents.setWindowOpenHandler = () => {};
+    for (const customEnabled of [false, true]) {
+        for (const themeMode of ["LIGHT", "DARK"]) {
+            const nativeTheme = new EventEmitter();
+            nativeTheme.shouldUseDarkColors = themeMode === "DARK";
+            class Window extends EventEmitter {
+                constructor(options) {
+                    super(); this.options = options; this.calls = [];
+                    this.views = [];
+                    this.contentView = Object.assign(new EventEmitter(), { addChildView: view => this.views.push(view), removeChildView() {} });
+                    this.webContents = new EventEmitter();
+                    this.webContents.getZoomFactor = () => 1;
+                    this.webContents.setWindowOpenHandler = () => {};
+                }
+                setTitleBarOverlay(options) {
+                    if (this.options.titleBarOverlay === false) throw new Error("TitleBarOverlay is disabled");
+                    this.calls.push(options);
+                }
+                isDestroyed() { return false; }
+                isMaximized() { return false; }
+                loadURL() { return Promise.resolve(); }
+                getContentSize() { return [800, 600]; }
             }
-            setTitleBarOverlay(options) { this.calls.push(options); }
-            isDestroyed() { return false; }
-            loadURL() { return Promise.resolve(); }
-            getContentSize() { return [800, 600]; }
-        }
-        class LoadingView {
-            constructor(options) { this.options = options; this.webContents = Object.assign(new EventEmitter(), { loadURL: url => { this.html = url.startsWith("data:text/html;charset") ? decodeURIComponent(url.split(",").slice(1).join(",")) : url; return Promise.resolve(); }, setWindowOpenHandler() {}, isDestroyed: () => false, close() {}, getZoomFactor: () => 1 }); }
-            setBackgroundColor() {}
-            setBounds() {}
-        }
-        const electron = { nativeTheme, BaseWindow: Window, BrowserWindow: Window, WebContentsView: LoadingView, app: { getName: () => "test", isPackaged: true } };
-        const loadingExports = {};
-        vm.runInNewContext(readArchive(sourceAsar).extractFile("dist/loadingOverlay.js").toString(), {
-            exports: loadingExports, require: id => { if (id === "./utils") return { getHubWebContents: win => win.webContents }; assert.equal(id, "electron"); return electron; },
-        });
-        const runtime = createWindowControlsRuntime(electron, "linux");
-        const debugConsole = {};
-        vm.runInNewContext(readArchive(sourceAsar).extractFile("dist/debugConsole.js").toString(), {
-            exports: debugConsole, require: () => electron,
-        });
-        const exports = {};
-        vm.runInNewContext(source, { exports, __dirname, process: { platform: "linux", env: {} }, console, URL,
-            require: id => {
-                if (id === "electron") return electron;
-                if (id === "./windowState") return { resolveInitialWindowState: () => ({ width: 800, height: 600 }), trackWindowState() {} };
-                if (id === "./windowControls") return runtime;
-                if (id === "./debugConsole") return debugConsole;
-                if (id === "path") return path;
-                if (id === "fs") return { existsSync: () => true, readFileSync: () => JSON.stringify({ userSettings: { themeMode } }) };
-                if (id === "./paths") return { getSettingsPbPath: () => "settings", getAppStoragePath: () => "storage" };
-                if (id === "./wsl") return { getActiveWslDistro: () => undefined };
-                if (id === "./keybindings") return { registerKeybindings() {} };
-                if (id === "./computer/previewViewers") return { registerPreviewViewer() {} };
-                if (id === "./remote/windowBackends") return { isLocalAppWindow: () => true };
-                if (id === "./browserStream/captureWindow") return { disposeCaptureWindow() {} };
-                if (id === "./loadingOverlay") return loadingExports;
-                return {};
-            },
-        });
-        for (let open = 0; open < 2; open++) {
-            const win = exports.createWindow("https://localhost/");
-            assert.equal(win.views[1].options.webPreferences.devTools, false);
-            const bodyStyle = win.views[2].html.match(/body\s*\{([^}]+)\}/)[1];
-            const loadingColor = bodyStyle.match(/background:\s*([^;]+);/)[1];
-            const loadingSymbolColor = bodyStyle.match(/(?:^|;)\s*color:\s*([^;]+);/)[1];
-            for (const colors of [win.options.titleBarOverlay, ...win.calls]) {
-                assert.equal(colors.color, "#00000000");
-                assert.equal(colors.symbolColor, loadingSymbolColor);
+            class LoadingView {
+                constructor(options) { this.options = options; this.webContents = Object.assign(new EventEmitter(), { loadURL: url => { this.html = url.startsWith("data:text/html;charset") ? decodeURIComponent(url.split(",").slice(1).join(",")) : url; return Promise.resolve(); }, setWindowOpenHandler() {}, isDestroyed: () => false, close() {}, getZoomFactor: () => 1 }); }
+                setBackgroundColor() {}
+                setBounds() {}
+            }
+            const electron = { nativeTheme, BaseWindow: Window, BrowserWindow: Window, WebContentsView: LoadingView, app: { getName: () => "test", isPackaged: true } };
+            const loadingExports = {};
+            vm.runInNewContext(readArchive(sourceAsar).extractFile("dist/loadingOverlay.js").toString(), {
+                exports: loadingExports, require: id => { if (id === "./utils") return { getHubWebContents: win => win.webContents }; assert.equal(id, "electron"); return electron; },
+            });
+            const runtime = createWindowControlsRuntime(electron, "linux");
+            const debugConsole = {};
+            vm.runInNewContext(readArchive(sourceAsar).extractFile("dist/debugConsole.js").toString(), {
+                exports: debugConsole, require: () => electron,
+            });
+            const exports = {};
+            vm.runInNewContext(source, { exports, __dirname, process: { platform: "linux", env: {} }, console, URL,
+                require: id => {
+                    if (id === "electron") return electron;
+                    if (id === "./windowState") return { resolveInitialWindowState: () => ({ width: 800, height: 600 }), trackWindowState() {} };
+                    if (id === "./windowControls") return runtime;
+                    if (id === "./debugConsole") return debugConsole;
+                    if (id === "path") return path;
+                    if (id === "fs") return { existsSync: () => true, readFileSync: () => JSON.stringify({ userSettings: { themeMode } }) };
+                    if (id === "./paths") return { getSettingsPbPath: () => "settings", getAppStoragePath: () => "storage" };
+                    if (id === "./wsl") return { getActiveWslDistro: () => undefined };
+                    if (id === "./keybindings") return { registerKeybindings() {} };
+                    if (id === "./computer/previewViewers") return { registerPreviewViewer() {} };
+                    if (id === "./remote/windowBackends") return { isLocalAppWindow: () => true };
+                    if (id === "./customWindowControls") return { CUSTOM_WINDOW_CONTROLS_ARG: "--agy-custom-window-controls=1", isCustomWindowControlsEnabled: () => customEnabled, forwardMaximizedState() {} };
+                    if (id === "./browserStream/captureWindow") return { disposeCaptureWindow() {} };
+                    if (id === "./loadingOverlay") return loadingExports;
+                    return {};
+                },
+            });
+            for (let open = 0; open < 2; open++) {
+                const win = exports.createWindow("https://localhost/");
+                assert.equal(win.views[1].options.webPreferences.devTools, false);
+                const bodyStyle = win.views[2].html.match(/body\s*\{([^}]+)\}/)[1];
+                const loadingColor = bodyStyle.match(/background:\s*([^;]+);/)[1];
+                const loadingSymbolColor = bodyStyle.match(/(?:^|;)\s*color:\s*([^;]+);/)[1];
                 assert.equal(win.options.backgroundColor, loadingColor);
+                assert.equal(exports.hasCustomWindowControls(win), customEnabled);
+                if (customEnabled) {
+                    assert.equal(win.options.titleBarOverlay, false);
+                    assert.equal(win.calls.length, 0);
+                }
+                else {
+                    for (const colors of [win.options.titleBarOverlay, ...win.calls]) {
+                        assert.equal(colors.color, "#00000000");
+                        assert.equal(colors.symbolColor, loadingSymbolColor);
+                    }
+                    runtime.updateWindowControls(win, { color: "#281646", symbolColor: "#abcdef" });
+                    assert.equal(win.calls.at(-1).color, "#00000000");
+                }
+                win.emit("closed");
+                assert.equal(win.contentView.listenerCount("bounds-changed"), 0);
             }
-            runtime.updateWindowControls(win, { color: "#281646", symbolColor: "#abcdef" });
-            assert.equal(win.calls.at(-1).color, "#00000000");
-            win.emit("closed");
-            assert.equal(win.contentView.listenerCount("bounds-changed"), 0);
         }
     }
 });
@@ -166,9 +180,10 @@ test("transforms the verified Antigravity contracts and is idempotent", () => {
 
     assert.match(patchedUtils, /createTitleBarOverlay/);
     assert.match(patchedUtils, /installWindowControls/);
-    assert.match(patchedUtils, /setZoomLevel\(level\);\n\s+\(0, windowControls_1\.updateWindowControls\)\(win\)/);
+    assert.match(patchedUtils, /setZoomLevel\(level\);\n\s+if \(!customWindowControls\) \(0, windowControls_1\.updateWindowControls\)\(win\)/);
     assert.doesNotMatch(patchedUtils, /height: (?:30|windowState_1\.DEFAULT_TITLE_BAR_OVERLAY_HEIGHT)/);
     assert.match(patchedIpc, /windowForSender\(event\.sender\)/);
+    assert.match(patchedIpc, /hasCustomWindowControls\)\(win\)/);
     assert.match(patchedIpc, /updateWindowControls/);
     assert.equal((patchedIpc.match(/windowControls_1\.updateWindowControls/g) || []).length, 1);
     assert.doesNotMatch(patchedIpc, /win\.setTitleBarOverlay|titleBarOverlayHeight/);
@@ -181,10 +196,12 @@ test("shared Hub zoom refreshes the owning window before persisting, preserves a
     const patched = transformHubZoom(source);
     assert.equal(transformHubZoom(patched), patched);
     assert.throws(() => transformHubZoom(source + "\n"), /SHA-256/);
+    let customControls = false;
     const calls = [], win = {}, contents = { getZoomLevel: () => 1, setZoomLevel: value => calls.push(value) };
     const exports = {};
     vm.runInNewContext(patched, { exports, require: id => id === "./utils"
-        ? { getHubWebContents: owner => { assert.equal(owner, win); return contents; } }
+        ? { getHubWebContents: owner => { assert.equal(owner, win); return contents; },
+            hasCustomWindowControls: owner => { assert.equal(owner, win); return customControls; } }
         : { updateWindowControls: owner => { assert.equal(owner, win); calls.push("refresh"); } } });
     exports.setHubZoomStorageManager({ updateItems: async value => calls.push(value.zoomLevel) });
     for (const [action, expected] of [["in", 1.5], ["out", 0.5], ["reset", 0]]) {
@@ -194,23 +211,29 @@ test("shared Hub zoom refreshes the owning window before persisting, preserves a
     calls.length = 0;
     await exports.applyHubWindowZoom(win, "in", level => Math.min(level, 1));
     assert.deepEqual(calls, [1, "refresh", "1"]);
+    customControls = true;
+    calls.length = 0;
+    await exports.applyHubWindowZoom(win, "in");
+    assert.deepEqual(calls, [1.5, "1.5"]);
 });
 
 test("titlebar IPC addresses the sending Hub, excluding guest contents and unrelated windows", async () => {
     const source = transformIpcHandlers(readArchive(sourceAsar).extractFile("dist/ipcHandlers.js").toString());
     const start = source.indexOf("    electron_1.ipcMain.handle('window:set-title-bar-overlay'");
     const end = source.indexOf("    electron_1.ipcMain.handle('window:minimize'", start);
-    const hubA = {}, hubB = {}, guest = {}, winA = {}, winB = {}, calls = [];
+    const hubA = {}, hubB = {}, hubCustom = {}, guest = {}, winA = {}, winB = {}, winCustom = {}, calls = [];
     let handler;
     const helper = source.slice(source.indexOf("function windowForSender("), source.indexOf("function localOnly("));
     vm.runInNewContext(helper + source.slice(start, end), {
         electron_1: { ipcMain: { handle: (_name, fn) => { handler = fn; } } },
-        utils_1: { resolveHubWindowFromWebContents: sender => sender === hubA ? winA : winB,
-            getHubWebContents: win => win === winA ? hubA : hubB },
+        utils_1: { resolveHubWindowFromWebContents: sender => sender === hubA ? winA : sender === hubCustom ? winCustom : winB,
+            getHubWebContents: win => win === winA ? hubA : win === winCustom ? hubCustom : hubB,
+            hasCustomWindowControls: win => win === winCustom },
         windowControls_1: { updateWindowControls: (win, options) => calls.push([win, options]) },
     });
     const options = { symbolColor: "#abcdef" };
     await handler({ sender: hubB }, options); await handler({ sender: hubA }, options);
+    await handler({ sender: hubCustom }, options);
     await handler({ sender: guest }, options);
     await handler({ sender: { isDestroyed: () => true } }, options);
     assert.deepEqual(calls, [[winB, options], [winA, options]]);

@@ -84,7 +84,7 @@ function mask(extra = "", parent = document.body) {
     } finally { Element.prototype.querySelectorAll = originalQuery; child.remove(); }
     const titlebar = document.createElement("div");
     titlebar.dataset.testid = "title-menu-bar";
-    titlebar.style.cssText = "height:35px;background:color-mix(in srgb, #fff 2.5%, #24273a)";
+    titlebar.style.cssText = "height:30px;background:color-mix(in srgb, #fff 2.5%, #24273a)";
     document.body.append(titlebar);
     overlay = mask("background:rgba(0,0,0,.3)");
     update({ color: "#323445", symbolColor: "#cad3f5" });

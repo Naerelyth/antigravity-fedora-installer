@@ -1,6 +1,8 @@
 "use strict";
 
-const TITLE_BAR_HEIGHT = 35;
+const TITLE_BAR_HEIGHT = 30;
+const MIN_TITLE_BAR_HEIGHT = 20;
+const MAX_TITLE_BAR_HEIGHT = 96;
 const TRANSPARENT_OVERLAY = "#00000000";
 const DARK_SYMBOL_COLOR = "#1f1f1f";
 const LIGHT_SYMBOL_COLOR = "#ffffff";
@@ -9,6 +11,12 @@ function normalizeZoomFactor(value) {
     return typeof value === "number" && Number.isFinite(value)
         ? Math.min(5, Math.max(0.25, value))
         : 1;
+}
+
+function normalizeBaseHeight(value) {
+    return typeof value === "number" && Number.isFinite(value)
+        ? Math.round(Math.min(MAX_TITLE_BAR_HEIGHT, Math.max(MIN_TITLE_BAR_HEIGHT, value)))
+        : null;
 }
 
 function normalizeSymbolColor(value) {
@@ -31,12 +39,13 @@ function createWindowControlsRuntime(electron, platform = process.platform) {
 
     function createTitleBarOverlay(options = {}) {
         const zoomFactor = normalizeZoomFactor(options.zoomFactor);
+        const baseHeight = normalizeBaseHeight(options.height) || TITLE_BAR_HEIGHT;
         return {
             // Share the renderer's actual background, including modal backdrops.
             // An opaque copy takes a different native color-compositing path.
             color: TRANSPARENT_OVERLAY,
             symbolColor: normalizeSymbolColor(options.symbolColor) || defaultSymbolColor(),
-            height: Math.floor(TITLE_BAR_HEIGHT * zoomFactor),
+            height: Math.floor(baseHeight * zoomFactor),
         };
     }
 
@@ -51,6 +60,7 @@ function createWindowControlsRuntime(electron, platform = process.platform) {
 
         const state = {
             rendererSymbolColor: normalizeSymbolColor(options.symbolColor),
+            rendererHeight: normalizeBaseHeight(options.height),
             resolveDefaultSymbolColor: typeof options.resolveDefaultSymbolColor === "function"
                 ? options.resolveDefaultSymbolColor
                 : null,
@@ -99,6 +109,7 @@ function createWindowControlsRuntime(electron, platform = process.platform) {
             try {
                 win.setTitleBarOverlay(createTitleBarOverlay({
                     symbolColor: resolveSymbolColor(),
+                    height: state.rendererHeight,
                     zoomFactor: getZoomFactor(),
                 }));
                 return true;
@@ -122,11 +133,15 @@ function createWindowControlsRuntime(electron, platform = process.platform) {
 
         const update = (rendererOptions) => {
             const requestedSymbolColor = normalizeSymbolColor(rendererOptions?.symbolColor);
-            if (requestedSymbolColor) {
+            const requestedHeight = normalizeBaseHeight(rendererOptions?.height);
+            if (requestedSymbolColor || requestedHeight !== null) {
                 const previousSymbolColor = state.rendererSymbolColor;
+                const previousHeight = state.rendererHeight;
                 if (requestedSymbolColor) state.rendererSymbolColor = requestedSymbolColor;
+                if (requestedHeight !== null) state.rendererHeight = requestedHeight;
                 if (!refresh()) {
                     state.rendererSymbolColor = previousSymbolColor;
+                    state.rendererHeight = previousHeight;
                     refresh();
                 }
                 return;

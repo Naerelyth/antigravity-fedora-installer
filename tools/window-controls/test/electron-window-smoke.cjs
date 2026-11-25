@@ -25,7 +25,7 @@ app.whenReady().then(async () => {
         }
         wc.setZoomFactor(1.5);
         runtime.updateWindowControls(win);
-        assert.equal(calls.at(-1).height, 52);
+        assert.equal(calls.at(-1).height, 45);
         wc.emit("zoom-changed");
         win.destroy();
         await new Promise(resolve => setImmediate(resolve));

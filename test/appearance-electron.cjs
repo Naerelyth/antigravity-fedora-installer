@@ -173,12 +173,12 @@ app.whenReady().then(async () => {
     const nativeCalls = [], nativeSet = win.setTitleBarOverlay.bind(win);
     win.setTitleBarOverlay = options => { nativeCalls.push(options); nativeSet(options); };
     runtime.installWindowControls(win);
-    await win.loadURL("data:text/html," + encodeURIComponent(`<html><head><style>body{margin:0}.settings-modal-backdrop{position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.3)}.settings-modal-container{position:absolute;inset:80px;background:white;box-shadow:0 25px 50px -12px rgba(0,0,0,.25)}</style></head><body><div data-testid="title-menu-bar" style="height:35px;background:#24273a"></div><div class="settings-modal-backdrop"><div class="settings-modal-container"></div></div></body></html>`));
+    await win.loadURL("data:text/html," + encodeURIComponent(`<html><head><style>body{margin:0}.settings-modal-backdrop{position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.3)}.settings-modal-container{position:absolute;inset:80px;background:white;box-shadow:0 25px 50px -12px rgba(0,0,0,.25)}</style></head><body><div data-testid="title-menu-bar" style="height:30px;background:#24273a"></div><div class="settings-modal-backdrop"><div class="settings-modal-container"></div></div></body></html>`));
     for (const color of ["#24273a", "#faf4e5"]) {
         await win.webContents.executeJavaScript(`document.querySelector('[data-testid="title-menu-bar"]').style.background=${JSON.stringify(color)};window.electronNative.setTitleBarOverlay({color:'#ffffff',symbolColor:'#cad3f5'})`);
         assert.equal(messages.at(-1).color, "#00000000");
         assert.equal(nativeCalls.at(-1).color, messages.at(-1).color);
-        assert.equal(nativeCalls.at(-1).height, 35);
+        assert.equal(nativeCalls.at(-1).height, 30);
         assert.equal(await win.webContents.executeJavaScript("getComputedStyle(document.querySelector('.settings-modal-container')).boxShadow"), "none");
     }
     await closeTestWindow(win);

@@ -77,5 +77,5 @@ install -m 644 %{SOURCE2} %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/%{n
 %{_datadir}/icons/hicolor/512x512/apps/%{name}.png
 
 %changelog
-* Fri Nov 20 2026 Naerelyth - 2.34.0-1
+* Tue Nov 24 2026 Naerelyth - 2.35.1-1
 - Update

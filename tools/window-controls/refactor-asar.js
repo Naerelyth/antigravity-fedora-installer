@@ -8,19 +8,20 @@ const path = require("node:path");
 
 const TARGET_HASHES = {
     utils: {
-        current: "b1a56e70e747389ee1143faba202ec4302fe6855cb77bc97d2c3a7fbbf372d1c",
-        patched: "9bacb695f5ac1c5b0875a760eea42d9680fd24b48bf6c78f0792d8d508f321c6",
+        current: "2caca4881cf1ea461bc67fbdde0d88240ae308a39c8e1744a9f6db1207ab8def",
+        patched: "617f2f5499e3db1b34ddd4c9f420fcc5accf94259ecc2f4ff269ac2ed1ba423e",
     },
     ipcHandlers: {
-        current: "a87ac1cd19ab946ccac8ed4c885db1057e897cc45fe4be97600912a89ea59a2e",
-        patched: "75d7ce42be76027ba34e1272a6b552f36bc248e48c6a36f7a17989c5594042e9",
+        current: "cd1c04e713e7e55312b95a381f54b03706c549d3a893bfcc3d1d24b22a09f3bd",
+        patched: "c6276208f0957341c1c86eee439610f66881815aac937db2ccc9cc390a91240d",
     },
 };
-const WINDOW_CONTROLS_SHA256 = "9f1ca009ede6f1ebbe232eae094d149bf81402d68b7051b512d8762c5a21d73e";
+const WINDOW_CONTROLS_SHA256 = "ec7da8ecdfcceac64328947d67c1c720780b8fcb3ea315d163caef470f15150f";
+const BEFORE_30PX_HEIGHT_SHA256 = "9f1ca009ede6f1ebbe232eae094d149bf81402d68b7051b512d8762c5a21d73e";
 const BEFORE_SHARED_BACKGROUND_SHA256 = "d04bf40880896960bb9180e3e14845de43650f49b7b921bc5c75c2a31fe5b25e";
 const BEFORE_HEIGHT_FIX_SHA256 = "fe202eb8bbf87bd94de98aa04cb24a5a43c8bf5937e5b3b75e08a131d0aa3c52";
 const PREVIOUS_WINDOW_CONTROLS_SHA256 = "de2b464a7400f5271fd91b2c59d844f489933cc3f3444035c98a3e2d21837274";
-const LOADING_THEME_UTILS_SHA256 = "38635d903112ffc2a6604418caa1160d987734b9e4b3b5fc82bf7a44009a3037";
+const LOADING_THEME_UTILS_SHA256 = "7cc702ab74972850375aaca1e69f21739d54df311291e9e002a250c815e96ab5";
 const LOADING_OVERLAY_SHA256 = "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f";
 const MODAL_SYNC_SHA256 = "187a2b7d9d1d2edb596431b6f5925d64596d8c1eecdf6371bb41d185f3dcff39";
 const BEFORE_TRANSPARENT_SYNC_SHA256 = "b551230683ed152a3ae4ed718d073002dfe416fae3a18c46cbd2f11cc40dcf94";
@@ -39,7 +40,7 @@ function countOccurrences(source, needle) {
 }
 
 function transformPreload(source) {
-    const originalHash = "d9641f990029ef095b6e93e76579b59de67c1ba56ba4ce84cb0429ecc9b6556a";
+    const originalHash = "2973a6bfd3154fd20c58cbb6643dbf0a5e0cc4fd8a5894c4496f3db5c6231475";
     const modalSource = fs.readFileSync(path.join(__dirname, "payload", "modalThemeSync.js"), "utf8");
     if (sha256Content(modalSource) !== MODAL_SYNC_SHA256) throw new Error("Unsupported modal sync payload SHA-256");
     const bridge = "\nconst windowControlsModalSync = installModalThemeSync(options => electron_1.ipcRenderer.invoke('window:set-title-bar-overlay', options));\n";
@@ -122,20 +123,20 @@ function transformBaseUtils(source) {
     );
     result = replaceExactly(
         result,
-        "        titleBarOverlay: isMacOS()\n            ? false\n            : {\n                color: backgroundColor,\n                symbolColor: foregroundColor,\n                height: windowState_1.DEFAULT_TITLE_BAR_OVERLAY_HEIGHT,\n            },",
-        "        titleBarOverlay: isMacOS()\n            ? false\n            : (0, windowControls_1.createTitleBarOverlay)({ symbolColor: foregroundColor }),",
+        "        titleBarOverlay: isMacOS() || customWindowControls\n            ? false\n            : {\n                color: backgroundColor,\n                symbolColor: foregroundColor,\n                height: windowState_1.DEFAULT_TITLE_BAR_OVERLAY_HEIGHT,\n            },",
+        "        titleBarOverlay: isMacOS() || customWindowControls\n            ? false\n            : (0, windowControls_1.createTitleBarOverlay)({ symbolColor: foregroundColor }),",
         "BrowserWindow titleBarOverlay",
     );
     result = replaceExactly(
         result,
         "    hubWindows.add(win);",
-        "    (0, windowControls_1.installWindowControls)(win, {\n        resolveDefaultSymbolColor: () => getThemeMode().toUpperCase().includes('LIGHT') ? '#1f1f1f' : '#ffffff',\n        shouldFollowSystemTheme: () => {\n            try {\n                const config = JSON.parse(fs.readFileSync((0, paths_1.getSettingsPbPath)(), 'utf-8'));\n                return config?.userSettings?.themeMode?.includes('INHERIT') === true;\n            }\n            catch {\n                return false;\n            }\n        },\n    });\n    hubWindows.add(win);",
+        "    if (!customWindowControls) (0, windowControls_1.installWindowControls)(win, {\n        resolveDefaultSymbolColor: () => getThemeMode().toUpperCase().includes('LIGHT') ? '#1f1f1f' : '#ffffff',\n        shouldFollowSystemTheme: () => {\n            try {\n                const config = JSON.parse(fs.readFileSync((0, paths_1.getSettingsPbPath)(), 'utf-8'));\n                return config?.userSettings?.themeMode?.includes('INHERIT') === true;\n            }\n            catch {\n                return false;\n            }\n        },\n    });\n    hubWindows.add(win);",
         "window-controls installation",
     );
     result = replaceExactly(
         result,
         "                    hubContents.setZoomLevel(level);\n                    isRestoringZoom = false;",
-        "                    hubContents.setZoomLevel(level);\n                    (0, windowControls_1.updateWindowControls)(win);\n                    isRestoringZoom = false;",
+        "                    hubContents.setZoomLevel(level);\n                    if (!customWindowControls) (0, windowControls_1.updateWindowControls)(win);\n                    isRestoringZoom = false;",
         "stored zoom overlay refresh",
     );
     if (sha256Content(result) !== TARGET_HASHES.utils.patched) {
@@ -157,8 +158,8 @@ function transformIpcHandlers(source) {
     );
     result = replaceExactly(
         result,
-        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        // The sender's own window: each window has its own overlay, and a theme\n        // change reaches every window's renderer, focused or not.\n        const win = windowForSender(event?.sender);\n        // Windows and Linux windows both get a native caption-button overlay\n        // (see createWindow in utils.ts), so keep them in sync; macOS has none.\n        if (win && !(0, utils_1.isMacOS)()) {\n            // Omit a missing height: Electron keeps the fields it isn't given, so\n            // a colors-only update must not reset a taller titlebar's buttons.\n            // The key is left out rather than set to `undefined`: Electron checks\n            // whether each field is present, and today an `undefined` one is only\n            // skipped because converting it to an int fails quietly.\n            const height = (0, windowState_1.titleBarOverlayHeight)(options.height);\n            win.setTitleBarOverlay({\n                color: options.color,\n                symbolColor: options.symbolColor,\n                ...(height !== undefined ? { height } : {}),\n            });\n        }\n    });",
-        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        const win = windowForSender(event.sender);\n        if (win && (0, utils_1.getHubWebContents)(win) === event.sender) {\n            (0, windowControls_1.updateWindowControls)(win, options);\n        }\n    });",
+        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        // The sender's own window: each window has its own overlay, and a theme\n        // change reaches every window's renderer, focused or not.\n        const win = windowForSender(event?.sender);\n        // Windows and Linux windows both get a native caption-button overlay\n        // (see createWindow in utils.ts), so keep them in sync; macOS has none.\n        // A window whose page draws its own buttons (Insiders by default, or\n        // --custom-window-controls) has no overlay to update (Electron would\n        // throw), so do nothing for it. Asked per window, not per app: SSH\n        // windows keep the native buttons (see createWindow), so update theirs.\n        if (win && !(0, utils_1.isMacOS)() && !(0, utils_1.hasCustomWindowControls)(win)) {\n            // Omit a missing height: Electron keeps the fields it isn't given, so\n            // a colors-only update must not reset a taller titlebar's buttons.\n            // The key is left out rather than set to `undefined`: Electron checks\n            // whether each field is present, and today an `undefined` one is only\n            // skipped because converting it to an int fails quietly.\n            const height = (0, windowState_1.titleBarOverlayHeight)(options.height);\n            win.setTitleBarOverlay({\n                color: options.color,\n                symbolColor: options.symbolColor,\n                ...(height !== undefined ? { height } : {}),\n            });\n        }\n    });",
+        "    electron_1.ipcMain.handle('window:set-title-bar-overlay', async (event, options) => {\n        const win = windowForSender(event.sender);\n        if (win && !(0, utils_1.hasCustomWindowControls)(win) && (0, utils_1.getHubWebContents)(win) === event.sender) {\n            (0, windowControls_1.updateWindowControls)(win, options);\n        }\n    });",
         "titlebar IPC handler",
     );
     if (sha256Content(result) !== TARGET_HASHES.ipcHandlers.patched) {
@@ -169,9 +170,9 @@ function transformIpcHandlers(source) {
 
 function transformHubZoom(source) {
     const { locked, replaceOnce } = require("../asar-patches/contracts");
-    return locked(Buffer.from(source), "4ae0db506d760aad94afeed4698a2052a0e953d7468e257e4daa3d9e36e3691f", "369b4b601d7ea3b352f4024089625bcbdbf4a82017ae79bc2be4369fb4f7b27b", text => {
+    return locked(Buffer.from(source), "4ae0db506d760aad94afeed4698a2052a0e953d7468e257e4daa3d9e36e3691f", "9f560004ff3171f196ea5a6a76d585b90e04c0112288072cba55d6695e176459", text => {
         text = replaceOnce(text, 'const utils_1 = require("./utils");', 'const utils_1 = require("./utils");\nconst windowControls_1 = require("./windowControls");');
-        return replaceOnce(text, '    hubContents.setZoomLevel?.(newLevel);', '    hubContents.setZoomLevel?.(newLevel);\n    (0, windowControls_1.updateWindowControls)(win);');
+        return replaceOnce(text, '    hubContents.setZoomLevel?.(newLevel);', '    hubContents.setZoomLevel?.(newLevel);\n    if (!(0, utils_1.hasCustomWindowControls)?.(win)) (0, windowControls_1.updateWindowControls)(win);');
     }).toString();
 }
 
@@ -250,7 +251,7 @@ async function refactorAsar(inputPath, outputPath, options = {}) {
         let unchanged = false;
         if (isAlreadyRefactored) {
             const payloadHash = sha256Content(sourceArchive.extractFile("dist/windowControls.js"));
-            if (![WINDOW_CONTROLS_SHA256, BEFORE_SHARED_BACKGROUND_SHA256, BEFORE_HEIGHT_FIX_SHA256, PREVIOUS_WINDOW_CONTROLS_SHA256].includes(payloadHash)) {
+            if (![WINDOW_CONTROLS_SHA256, BEFORE_30PX_HEIGHT_SHA256, BEFORE_SHARED_BACKGROUND_SHA256, BEFORE_HEIGHT_FIX_SHA256, PREVIOUS_WINDOW_CONTROLS_SHA256].includes(payloadHash)) {
                 throw new Error(`dist/windowControls.js contract SHA-256 is unsupported: ${payloadHash}`);
             }
             unchanged = payloadHash === WINDOW_CONTROLS_SHA256 && transformedUtils === utils

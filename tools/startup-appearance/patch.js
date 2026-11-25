@@ -7,7 +7,7 @@ module.exports = files => {
     const existing = files.get("dist/startupAppearance.js");
     if (existing && !existing.equals(payload)) throw new Error("Existing startup appearance payload drift");
     const utils = locked(files.get("dist/utils.js"),
-        "38635d903112ffc2a6604418caa1160d987734b9e4b3b5fc82bf7a44009a3037", "3f88efaf7f5c15949695d7c6f4c44bcdba71b5c1beb55b26a70ad4a355d71b49", source => {
+        "7cc702ab74972850375aaca1e69f21739d54df311291e9e002a250c815e96ab5", "0b7954beb58b4ad8c61578e9fa54e672c6047332c71d000d9c6ee834c2091113", source => {
             source = replaceOnce(source, 'const loadingOverlay_1 = require("./loadingOverlay");',
                 'const loadingOverlay_1 = require("./loadingOverlay");\nconst startupAppearance_1 = require("./startupAppearance");');
             source = replaceOnce(source,
@@ -17,7 +17,7 @@ module.exports = files => {
                 "        baseWin.contentView.addChildView(hubWcv);\n        startupAppearance_1.prepareWindowCorners(baseWin, curtainView ? [curtainView, hubWcv] : [hubWcv]);");
             return replaceOnce(source,
                 "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor);",
-                "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor, {\n        waitForHubTheme: builtInBrowser,\n        settingsPath: (0, paths_1.getSettingsPbPath)(),\n        nativeTheme: electron_1.nativeTheme,\n        updateControls: colors => (0, windowControls_1.updateWindowControls)(win, { symbolColor: colors.foregroundColor }),\n    });");
+                "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor, {\n        waitForHubTheme: builtInBrowser,\n        settingsPath: (0, paths_1.getSettingsPbPath)(),\n        nativeTheme: electron_1.nativeTheme,\n        updateControls: colors => { if (!customWindowControls) (0, windowControls_1.updateWindowControls)(win, { symbolColor: colors.foregroundColor }); },\n    });");
         });
     const loading = locked(files.get("dist/loadingOverlay.js"),
         "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f", "fd31e7b63ea52488f1455b1debe376fe00769365986e7a622a1cdbb6d11731af", source => {
