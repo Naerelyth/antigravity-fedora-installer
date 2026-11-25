@@ -1,6 +1,6 @@
 "use strict";
 
-const TITLE_BAR_HEIGHT = 30;
+const TITLE_BAR_HEIGHT = 35;
 const MIN_TITLE_BAR_HEIGHT = 20;
 const MAX_TITLE_BAR_HEIGHT = 96;
 const TRANSPARENT_OVERLAY = "#00000000";

@@ -148,7 +148,18 @@ function installModalThemeSync(send, page = window) {
         if (!frame) frame = page.requestAnimationFrame(tick);
     }
 
+    function installTitleBarHeightStyle() {
+        // Non-upstream visual customization: keep the default menu bar at 35px
+        // to match native window controls while excluding custom-button mode.
+        if (doc.getElementById("antigravity-titlebar-height-override")) return;
+        const style = doc.createElement("style");
+        style.id = "antigravity-titlebar-height-override";
+        style.textContent = ".agy-shell > div:has(> [data-testid=\"title-menu-bar\"], > div > [data-testid=\"title-menu-bar\"]):not(:has([data-testid=\"legacy-window-controls-reserve\"])) { height: 35px !important; }";
+        (doc.head || doc.documentElement).appendChild(style);
+    }
+
     function start() {
+        installTitleBarHeightStyle();
         dirtyRoots.add(doc.documentElement);
         observer = new page.MutationObserver(records => {
             collectMutations(records);

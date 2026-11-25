@@ -24,7 +24,7 @@ function fixture(platform = "linux") {
     return { nativeTheme, runtime, webContents, win };
 }
 
-test("creates a transparent overlay matching the 30px upstream titlebar", () => {
+test("creates a transparent overlay matching the 35px titlebar", () => {
     const { runtime } = fixture();
     assert.deepEqual(runtime.createTitleBarOverlay({ zoomFactor: 1.25, symbolColor: "#abcdef" }), {
         color: TRANSPARENT_OVERLAY,
@@ -37,8 +37,8 @@ test("never rounds native height below the page titlebar into the content", () =
     const { runtime } = fixture();
     for (const zoom of [0.8, 1, 1.1, 1.25, 1.5, 2]) {
         const height = runtime.createTitleBarOverlay({ zoomFactor: zoom }).height;
-        assert.equal(height, Math.floor(30 * zoom));
-        assert.ok(height <= 30 * zoom);
+        assert.equal(height, Math.floor(35 * zoom));
+        assert.ok(height <= 35 * zoom);
     }
 });
 
@@ -119,7 +119,7 @@ test("refreshes on system theme and zoom changes and cleans up on close", async 
     webContents.zoomFactor = 1.5;
     webContents.emit("zoom-changed");
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(win.setTitleBarOverlayCalls.at(-1).height, 45);
+    assert.equal(win.setTitleBarOverlayCalls.at(-1).height, 52);
 
     const callCount = win.setTitleBarOverlayCalls.length;
     win.emit("closed");
@@ -150,7 +150,7 @@ test("system-following themes discard stale renderer colors while fixed custom t
 test("clamps and preserves renderer-requested titlebar height across theme and zoom updates", () => {
     const { runtime, webContents, win } = fixture();
     runtime.installWindowControls(win, { symbolColor: "#ffffff" });
-    assert.equal(win.setTitleBarOverlayCalls.at(-1).height, 30);
+    assert.equal(win.setTitleBarOverlayCalls.at(-1).height, 35);
 
     runtime.updateWindowControls(win, { symbolColor: "#202020", height: 46 });
     assert.equal(win.setTitleBarOverlayCalls.at(-1).height, 46);

@@ -5,7 +5,7 @@
 核心行为：
 
 - overlay 背景始终设为 `#00000000` 透明，使按钮后方直接透出网页标题栏与遮罩，不再独立计算背景 RGB（已在当前 Electron/Linux 桌面下通过渐变与遮罩验证透出效果）。
-- 默认基准高度匹配上游标题栏的 30px，同时接收经 20–96px 限幅的渲染层请求高度，按页面缩放系数（限制在 0.25–5）计算并向下取整，避免按钮下沿溢出；启用上游 `customWindowControls` 的窗口不安装也不更新原生 overlay。
+- 默认基准高度定制为 35px（偏离上游 `2.35.1` 的 30px，与 preload 中注入的菜单栏高度覆写样式成对生效，详见下方[非修复类外观定制](#非修复类外观定制35px-标题栏高度)），同时接收经 20–96px 限幅的渲染层请求高度，按页面缩放系数（限制在 0.25–5）计算并向下取整，避免按钮下沿溢出；启用上游 `customWindowControls` 的窗口不安装也不更新原生 overlay。
 - 监听 `nativeTheme.updated`，在系统亮暗模式切换后即时刷新；当配置为跟随系统时，清除残留的渲染层颜色并按系统主题回退默认符号色。
 - 保留渲染层原有的 `setTitleBarOverlay()` 接口，继续接收应用主题传入的按钮符号颜色。
 - IPC 通过上游 `windowForSender(event.sender)` 定位所属窗口，并校验发送方确为该窗口的 Hub 页面。
@@ -13,6 +13,15 @@
 - 窗口关闭时移除 `nativeTheme` 与 `webContents` 上的相关监听器。
 
 控制器在 Hub 内容与窗口别名初始化后安装，并保存 `webContents` 引用用于缩放监听与关闭清理（避免在窗口销毁后访问原生 getter）。窗口背景与内容归属逻辑仍沿用上游实现。
+
+## 非修复类外观定制（35px 标题栏高度）
+
+> [!NOTE]
+> 本项为主动偏离上游官方包的外观定制，而非修复用途；在 Git 历史中保持独立提交维护。
+
+- **背景与原因**：上游 `2.35.1` 将默认菜单栏容器调整为 `30px`，原生控制按钮高度随之缩短后，按钮组距窗口顶部过近，与右侧边距失衡。
+- **成对实现**：若仅修改原生 overlay 高度，按钮下沿会在 `30px` 菜单栏下方溢出；因此将 `windowControls.js` 的默认 `TITLE_BAR_HEIGHT = 35` 与 `modalThemeSync.js` 中的 `#antigravity-titlebar-height-override` 样式绑定在同一补丁模块中，保证单独启用 `window-controls` 时原生按钮与网页标题栏高度也始终一致。
+- **作用范围与隔离**：CSS 选择器仅命中 `.agy-shell` 下包含 `[data-testid="title-menu-bar"]` 且不包含 `[data-testid="legacy-window-controls-reserve"]` 的默认菜单栏容器。开启 `--custom-window-controls` 时会渲染 `legacy-window-controls-reserve` 并保持 `30px`；开启 `windows-titlebar-redesign` 时不渲染 `title-menu-bar` 且渲染层主动传入 `height: 46`，均不受本规则影响。
 
 加载页与遮罩同步机制：
 

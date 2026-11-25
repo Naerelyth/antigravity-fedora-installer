@@ -58,7 +58,7 @@ test("upgrades only the verified previous modal payload and rejects modified cop
     const original = readArchive(sourceAsar).extractFile("dist/preload.js").toString();
     const current = transformPreload(original);
     const currentPayload = fs.readFileSync(path.join(__dirname, "../payload/modalThemeSync.js"), "utf8");
-    for (const fixture of ["modalThemeSync.previous.js", "modalThemeSync.before-theme-sync.js", "modalThemeSync.before-titlebar-reading.js", "modalThemeSync.before-transparent.js"]) {
+    for (const fixture of ["modalThemeSync.previous.js", "modalThemeSync.before-theme-sync.js", "modalThemeSync.before-titlebar-reading.js", "modalThemeSync.before-transparent.js", "modalThemeSync.before-titlebar-height.js"]) {
         const previousPayload = fs.readFileSync(path.join(__dirname, "fixtures", fixture), "utf8");
         const previous = current.replace(currentPayload, previousPayload);
         assert.notEqual(previous, current);

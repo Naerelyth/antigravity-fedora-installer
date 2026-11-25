@@ -16,14 +16,16 @@ const TARGET_HASHES = {
         patched: "c6276208f0957341c1c86eee439610f66881815aac937db2ccc9cc390a91240d",
     },
 };
-const WINDOW_CONTROLS_SHA256 = "ec7da8ecdfcceac64328947d67c1c720780b8fcb3ea315d163caef470f15150f";
+const WINDOW_CONTROLS_SHA256 = "bce2384e662a0bb2fa3ccec5574f35dcd8bef359fb4aac66fa48ec03a9d2891a";
+const BEFORE_35PX_CUSTOMIZATION_SHA256 = "ec7da8ecdfcceac64328947d67c1c720780b8fcb3ea315d163caef470f15150f";
 const BEFORE_30PX_HEIGHT_SHA256 = "9f1ca009ede6f1ebbe232eae094d149bf81402d68b7051b512d8762c5a21d73e";
 const BEFORE_SHARED_BACKGROUND_SHA256 = "d04bf40880896960bb9180e3e14845de43650f49b7b921bc5c75c2a31fe5b25e";
 const BEFORE_HEIGHT_FIX_SHA256 = "fe202eb8bbf87bd94de98aa04cb24a5a43c8bf5937e5b3b75e08a131d0aa3c52";
 const PREVIOUS_WINDOW_CONTROLS_SHA256 = "de2b464a7400f5271fd91b2c59d844f489933cc3f3444035c98a3e2d21837274";
 const LOADING_THEME_UTILS_SHA256 = "7cc702ab74972850375aaca1e69f21739d54df311291e9e002a250c815e96ab5";
 const LOADING_OVERLAY_SHA256 = "a4b2cc2ae9e73c81fcec511dee72d60f0d8cb1ba1f02a6170896bb595267bb1f";
-const MODAL_SYNC_SHA256 = "187a2b7d9d1d2edb596431b6f5925d64596d8c1eecdf6371bb41d185f3dcff39";
+const MODAL_SYNC_SHA256 = "13c9249ed260a7fe977526ad60d9dd9e0137593a7c56a2b5fba31cd122625dce";
+const BEFORE_TITLEBAR_HEIGHT_SYNC_SHA256 = "187a2b7d9d1d2edb596431b6f5925d64596d8c1eecdf6371bb41d185f3dcff39";
 const BEFORE_TRANSPARENT_SYNC_SHA256 = "b551230683ed152a3ae4ed718d073002dfe416fae3a18c46cbd2f11cc40dcf94";
 const BEFORE_TITLEBAR_READING_SHA256 = "1f75006c28b26d5d5f81f6c96d5194fd27d6989690b0300ba1992efdb4ad15ce";
 const BEFORE_THEME_SYNC_SHA256 = "87af87239639899d30b464cedf6ebee5ced5a02d6de4a8946f1f0d92a8b3a40b";
@@ -57,7 +59,7 @@ function transformPreload(source) {
         throw new Error("Unsupported preload modal observer structure");
     }
     const existingHash = sha256Content(source.slice(start + 1, end));
-    if (![MODAL_SYNC_SHA256, BEFORE_TRANSPARENT_SYNC_SHA256, BEFORE_TITLEBAR_READING_SHA256, BEFORE_THEME_SYNC_SHA256, PREVIOUS_MODAL_SYNC_SHA256].includes(existingHash)) {
+    if (![MODAL_SYNC_SHA256, BEFORE_TITLEBAR_HEIGHT_SYNC_SHA256, BEFORE_TRANSPARENT_SYNC_SHA256, BEFORE_TITLEBAR_READING_SHA256, BEFORE_THEME_SYNC_SHA256, PREVIOUS_MODAL_SYNC_SHA256].includes(existingHash)) {
         throw new Error("Unsupported existing modal sync SHA-256");
     }
     const existingInjection = source.slice(start, end + bridge.length);
@@ -251,7 +253,7 @@ async function refactorAsar(inputPath, outputPath, options = {}) {
         let unchanged = false;
         if (isAlreadyRefactored) {
             const payloadHash = sha256Content(sourceArchive.extractFile("dist/windowControls.js"));
-            if (![WINDOW_CONTROLS_SHA256, BEFORE_30PX_HEIGHT_SHA256, BEFORE_SHARED_BACKGROUND_SHA256, BEFORE_HEIGHT_FIX_SHA256, PREVIOUS_WINDOW_CONTROLS_SHA256].includes(payloadHash)) {
+            if (![WINDOW_CONTROLS_SHA256, BEFORE_35PX_CUSTOMIZATION_SHA256, BEFORE_30PX_HEIGHT_SHA256, BEFORE_SHARED_BACKGROUND_SHA256, BEFORE_HEIGHT_FIX_SHA256, PREVIOUS_WINDOW_CONTROLS_SHA256].includes(payloadHash)) {
                 throw new Error(`dist/windowControls.js contract SHA-256 is unsupported: ${payloadHash}`);
             }
             unchanged = payloadHash === WINDOW_CONTROLS_SHA256 && transformedUtils === utils

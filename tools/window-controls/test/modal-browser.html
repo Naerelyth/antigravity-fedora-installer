@@ -84,7 +84,7 @@ function mask(extra = "", parent = document.body) {
     } finally { Element.prototype.querySelectorAll = originalQuery; child.remove(); }
     const titlebar = document.createElement("div");
     titlebar.dataset.testid = "title-menu-bar";
-    titlebar.style.cssText = "height:30px;background:color-mix(in srgb, #fff 2.5%, #24273a)";
+    titlebar.style.cssText = "height:35px;background:color-mix(in srgb, #fff 2.5%, #24273a)";
     document.body.append(titlebar);
     overlay = mask("background:rgba(0,0,0,.3)");
     update({ color: "#323445", symbolColor: "#cad3f5" });
@@ -93,6 +93,25 @@ function mask(extra = "", parent = document.body) {
     await Promise.resolve();
     assert(calls.at(-1).color === "#00000000", "CSS theme changes must update without waiting for upstream palette notification");
     overlay.remove(); titlebar.remove();
+    const shell = document.createElement("div");
+    shell.className = "agy-shell";
+    const bar = document.createElement("div");
+    bar.style.height = "30px";
+    const inner = document.createElement("div");
+    const menuBar = document.createElement("div");
+    menuBar.dataset.testid = "title-menu-bar";
+    inner.append(menuBar);
+    bar.append(inner);
+    shell.append(bar);
+    document.body.append(shell);
+    assert(getComputedStyle(bar).height === "35px", "default menu bar container must be overridden to 35px");
+    const reserve = document.createElement("div");
+    reserve.dataset.testid = "legacy-window-controls-reserve";
+    bar.append(reserve);
+    assert(getComputedStyle(bar).height === "30px", "custom window controls reserve must preserve 30px height");
+    reserve.remove(); inner.remove(); bar.append(menuBar);
+    assert(getComputedStyle(bar).height === "35px", "direct title-menu-bar child must also use 35px height");
+    shell.remove();
     const panel = document.createElement("div");
     panel.className = "settings-modal-container";
     panel.style.boxShadow = "0 25px 50px -12px rgba(0,0,0,.25)";

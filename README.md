@@ -10,7 +10,7 @@
 
 | 模块 | 行为 |
 | --- | --- |
-| `window-controls` | 保留 Electron 原生窗口按钮（启用上游 `customWindowControls` 的窗口跳过原生 overlay）；overlay 背景保持 `#00000000` 透明，与网页标题栏共用背景与遮罩。默认基准高度为 30 CSS px（支持 20–96 CSS px 的渲染层请求高度），随页面缩放乘算并向下取整（缩放系数限制在 0.25–5），图标颜色跟随主题与全窗口遮罩变化。 |
+| `window-controls` | 保留 Electron 原生窗口按钮（启用上游 `customWindowControls` 的窗口跳过原生 overlay）；overlay 背景保持 `#00000000` 透明，与网页标题栏共用背景与遮罩。默认基准高度定制为 35 CSS px（见下方[非修复类外观定制](#非修复类外观定制相对官方包)，支持 20–96 CSS px 的渲染层请求高度），随页面缩放乘算并向下取整（缩放系数限制在 0.25–5），图标颜色跟随主题与全窗口遮罩变化。 |
 | `settings-shadow` | 独立移除设置面板（`.settings-modal-container`）的 `box-shadow`，保留模态遮罩、边框与圆角。 |
 | `startup-appearance` | 运行时读取本地保存的亮／暗自定义主题；加载视图跟随窗口内容区布局并保持 Logo 居中；持久背景层、Hub 视图与加载视图统一使用 8 DIP 圆角（最大化或全屏时为 0）；等待主页面按目标主题完成绘制后再交接。 |
 | 图标替换 | 使用 `assets/icon.png` 替换 ASAR 根目录的 `icon.png`；`assets/antigravity.png` 用作系统桌面图标。 |
@@ -20,6 +20,14 @@
 本地 Hub 使用 `BaseWindow`。默认布局包含持久背景层；启用三层布局后，浏览器区域由独立视图裁剪并接收输入。Hub 内容视图默认不透明，显示内置浏览器时由上游切换透明状态。SSH 窗口使用普通 `BrowserWindow`，页面加载完成即移除启动视图。
 
 兼容性边界：原生按钮图标通过 IPC 同步，遮罩颜色合成支持纯色半透明 DOM 遮罩，不模拟 CSS 滤镜效果。原生圆角与缩放表现取决于桌面合成器，需在目标桌面环境中验收。
+
+### 非修复类外观定制（相对官方包）
+
+以下修改属于主动偏离上游官方发行外观的个人定制，并非兼容性或 Bug 修复，在仓库中单独作为独立提交维护，便于按需回退：
+
+- **默认标题栏与菜单栏保持 35px 高度**：上游 `2.35.1` 将 Windows／Linux 默认菜单栏高度由 `35px` 缩减至 `30px`，导致原生窗口控制按钮组在视觉上过于贴近顶部边缘（顶部留白显著小于右侧留白）。本定制成对修改以下两处，在不影响 Flex 主内容区、下拉菜单、内置浏览器挖洞、遮罩识别与启动交接的前提下恢复 `35px` 视觉比例：
+  - 将 `tools/window-controls/payload/windowControls.js` 中的默认 `TITLE_BAR_HEIGHT` 设为 `35`（继续支持渲染层传入的 `[20, 96]` 请求高度，例如 `windows-titlebar-redesign` 下的 `46px`）。
+  - 在 `tools/window-controls/payload/modalThemeSync.js` 中向页面注入 `#antigravity-titlebar-height-override` 样式，仅将默认原生按钮模式的 `.agy-shell` 菜单栏容器高度覆写为 `35px`，同时通过 `:not(:has([data-testid="legacy-window-controls-reserve"]))` 排除 `--custom-window-controls` 自绘按钮模式（后者继续保持上游 `30px`）。详见 [窗口控制说明](tools/window-controls/README.md#非修复类外观定制35px-标题栏高度)。
 
 ## 目录
 
