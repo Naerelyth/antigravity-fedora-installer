@@ -30,7 +30,7 @@ BuildRequires:  gzip
 
 %description
 Antigravity 2.0 Agent (Background Agent / Hub) repackaged for Fedora.
-Includes a custom application icon and synchronized window controls.
+Includes a custom application icon and startup/appearance patches.
 The build script refuses upstream code that does not match verified contracts.
 
 %prep
@@ -77,5 +77,5 @@ install -m 644 %{SOURCE2} %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/%{n
 %{_datadir}/icons/hicolor/512x512/apps/%{name}.png
 
 %changelog
-* Tue Nov 24 2026 Naerelyth - 2.35.1-1
+* Thu Dec 3 2026 Naerelyth - 2.38.0-1
 - Update

@@ -1,167 +1,341 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { EventEmitter } = require("node:events");
 const vm = require("node:vm");
-const { refactorAsar, readArchive, encodeAsarHeader } = require("../tools/window-controls/refactor-asar");
+const { readArchive, encodeAsarHeader } = require("../tools/asar-patches/archive");
 const { applyPatches } = require("../tools/asar-patches/apply");
-const { startupColors, prepareWindowCorners, prepareLoadingView, paintedTheme, waitForPaintedTheme } = require("../tools/startup-appearance/payload");
+const startupAppearance = require("../tools/startup-appearance/payload");
 
-test("handoff requires the target theme and titlebar for two consecutive frames", async () => {
-    let callback, deadline, cancelled = false, marker = false;
-    const body = { backgroundColor: "default" };
-    const context = { clearRect() {}, fillRect() {}, getImageData() { return { data: [this.fillStyle] }; } };
-    const page = {
-        document: { body, createElement: () => ({ getContext: () => context }), querySelector: () => marker },
-        getComputedStyle: element => element,
-        requestAnimationFrame: fn => { callback = fn; return 1; }, cancelAnimationFrame: () => { cancelled = true; },
-        setTimeout: fn => { deadline = fn; return 2; }, clearTimeout() {},
-    };
-    let result;
-    const pending = paintedTheme("custom", 100, page).then(value => { result = value; });
-    const frame = async () => { callback(); await Promise.resolve(); };
-    await frame(); assert.equal(result, undefined);
-    body.backgroundColor = "custom"; await frame(); assert.equal(result, undefined);
-    marker = true; await frame(); assert.equal(result, undefined);
-    body.backgroundColor = "default"; await frame(); assert.equal(result, undefined);
-    body.backgroundColor = "custom"; await frame(); assert.equal(result, undefined);
-    await frame(); await pending; assert.equal(result, true); assert.equal(cancelled, true);
-    const fallback = paintedTheme("missing", 100, page); deadline(); assert.equal(await fallback, false);
-});
+const sourceAsar = process.env.ANTIGRAVITY_TEST_ASAR;
+assert.ok(sourceAsar && fs.existsSync(sourceAsar),
+    "Set ANTIGRAVITY_TEST_ASAR to a compatible original app.asar, or run npm test from the repository root");
 
-test("handoff restores background throttling after success, rejection or close", async () => {
-    for (const scenario of ["ready", "rejected", "closed", "unthrottled"]) {
-        let destroyed = false; const calls = [];
-        const contents = {
-            isDestroyed: () => destroyed,
-            getBackgroundThrottling: () => scenario !== "unthrottled",
-            setBackgroundThrottling: value => calls.push(value),
-            executeJavaScript: async () => {
-                if (scenario === "closed") destroyed = true;
-                if (["rejected", "closed"].includes(scenario)) throw Error("navigation/close");
-                return true;
-            },
-        };
-        const warn = console.warn;
-        try { console.warn = () => {}; await waitForPaintedTheme(contents, "#123456"); }
-        finally { console.warn = warn; }
-        assert.deepEqual(calls, scenario === "closed" ? [false] : [false, scenario !== "unthrottled"]);
-    }
-});
+function replaceFixtureEntry(input, output, filename, content) {
+    const archive = readArchive(input);
+    const header = structuredClone(archive.header);
+    const payload = archive.buffer.subarray(8 + archive.headerSize);
+    const segments = filename.split("/");
+    let directory = header;
+    for (const segment of segments.slice(0, -1)) directory = directory.files[segment];
+    const bytes = Buffer.from(content);
+    directory.files[segments.at(-1)] = { size: bytes.length, offset: String(payload.length) };
+    fs.writeFileSync(output, Buffer.concat([encodeAsarHeader(header), payload, bytes]));
+}
 
-test("startup uses the selected custom seeds, safe defaults and rejects CSS injection", () => {
-    const settings = { userSettings: { customThemeSeedsDark: { background: "#24273A", foregroundOverride: "#CAD3F5" },
-        customThemeSeedsLight: { background: "#FAF4E5", foregroundOverride: "#435155" } } };
-    const mock = { readFileSync: () => JSON.stringify(settings) };
-    assert.deepEqual(startupColors("settings", false, mock), { backgroundColor: "#24273A", foregroundColor: "#CAD3F5" });
-    assert.deepEqual(startupColors("settings", true, mock), { backgroundColor: "#FAF4E5", foregroundColor: "#435155" });
-    settings.userSettings.customThemeSeedsDark.background = "</style><script>bad()</script>";
-    assert.equal(startupColors("settings", false, mock).backgroundColor, "#101010");
-    assert.deepEqual(startupColors("settings", true, { readFileSync: () => "invalid" }), { backgroundColor: "#F9F9F9", foregroundColor: "#101010" });
-});
-
-test("loading follows system colors before and after load, respects fixed modes and removes listeners", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "startup-theme-"));
-    try {
-        const settingsPath = path.join(dir, "config.json"), nativeTheme = new EventEmitter();
-        const settings = { userSettings: { themeMode: "INHERIT", customThemeSeedsLight: { background: "#faf4e5", foregroundOverride: "#435155" },
-            customThemeSeedsDark: { background: "#24273a", foregroundOverride: "#cad3f5" } } };
-        fs.writeFileSync(settingsPath, JSON.stringify(settings));
-        const win = new EventEmitter(), contents = new EventEmitter(); let closed = false;
-        Object.assign(win, { isMaximized: () => false, isFullScreen: () => false });
-        const scripts = [], palettes = [], backgrounds = [];
-        Object.assign(contents, { isDestroyed: () => closed, close: () => { closed = true; },
-            executeJavaScript: async script => { scripts.push(script); } });
-        const view = { webContents: contents, setBorderRadius() {}, setBackgroundColor: color => backgrounds.push(color) };
-        const dispose = prepareLoadingView(win, view, "#24273a", { nativeTheme, settingsPath,
-            foregroundColor: "#cad3f5", updateControls: colors => palettes.push(colors) });
-        nativeTheme.shouldUseDarkColors = false; nativeTheme.emit("updated");
-        assert.equal(dispose.backgroundColor, "#faf4e5"); assert.equal(scripts.length, 0);
-        contents.emit("did-finish-load"); await Promise.resolve();
-        assert.match(scripts.at(-1), /#faf4e5/); assert.match(scripts.at(-1), /#435155/);
-        nativeTheme.shouldUseDarkColors = true; nativeTheme.emit("updated");
-        assert.equal(backgrounds.at(-1), "#24273a"); assert.equal(palettes.at(-1).foregroundColor, "#cad3f5");
-        assert.match(scripts.at(-1), /#24273a/);
-        settings.userSettings.themeMode = "DARK"; fs.writeFileSync(settingsPath, JSON.stringify(settings));
-        const calls = scripts.length; nativeTheme.shouldUseDarkColors = false; nativeTheme.emit("updated");
-        assert.equal(scripts.length, calls); assert.equal(dispose.backgroundColor, "#24273a");
-        dispose(); assert.equal(nativeTheme.listenerCount("updated"), 0);
-        nativeTheme.emit("updated"); assert.equal(scripts.length, calls);
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("theme handoff rechecks a target changed during renderer readiness", async () => {
-    let color = "#24273a"; const scripts = [], throttle = [];
-    await waitForPaintedTheme({ isDestroyed: () => false, getBackgroundThrottling: () => true,
-        setBackgroundThrottling: value => throttle.push(value), executeJavaScript: async script => {
-            scripts.push(script); if (scripts.length === 1) color = "#faf4e5"; return true;
-        } }, () => color);
-    assert.equal(scripts.length, 2); assert.match(scripts[0], /#24273a/); assert.match(scripts[1], /#faf4e5/);
-    assert.deepEqual(throttle, [false, true]);
-});
-
-test("persistent window layers retain matching corners after loading view disposal", () => {
-    const win = new EventEmitter(); let maximized = false, full = false;
-    win.isMaximized = () => maximized; win.isFullScreen = () => full;
-    const views = Array.from({ length: 2 }, () => ({ setBorderRadius(value) { this.radius = value; } }));
-    prepareWindowCorners(win, views);
-    const check = radius => views.forEach(view => assert.equal(view.radius, radius));
-    check(8);
-    const disposeLoading = prepareLoadingView(win, { setBackgroundColor() {}, setBorderRadius() {},
-        webContents: { isDestroyed: () => false, close() {} } }, "#101010");
-    disposeLoading();
-    maximized = true; win.emit("maximize"); check(0);
-    maximized = false; win.emit("unmaximize"); check(8);
-    full = true; win.emit("enter-full-screen"); check(0);
-    full = false; win.emit("leave-full-screen"); check(8);
-    win.emit("closed"); assert.equal(win.eventNames().length, 0);
-});
-
-test("loading view rounds normal windows, squares maximized/fullscreen, cleans up", () => {
-    const win = new EventEmitter(); let maximized = false, full = false, radius, closed = 0;
-    win.isMaximized = () => maximized; win.isFullScreen = () => full;
-    const view = { setBackgroundColor: value => assert.equal(value, "#24273A"), setBorderRadius: value => { radius = value; },
-        webContents: { isDestroyed: () => closed > 0, close: () => closed++ } };
-    const dispose = prepareLoadingView(win, view, "#24273A");
-    assert.equal(radius, 8);
-    maximized = true; win.emit("maximize"); assert.equal(radius, 0);
-    maximized = false; win.emit("unmaximize"); assert.equal(radius, 8);
-    full = true; win.emit("enter-full-screen"); assert.equal(radius, 0);
-    full = false; win.emit("leave-full-screen"); assert.equal(radius, 8);
-    delete view.webContents; // Electron clears this getter after destruction.
-    win.emit("closed"); dispose(); assert.equal(closed, 1); assert.equal(win.eventNames().length, 0);
-});
-
-test("appearance patches are independent, preserve files, reject drift and are byte-idempotent", async () => {
+test("patches are independent, replace icon, preserve untouched files, reject drift and are byte-idempotent", async () => {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "appearance-test-"));
     try {
-        const base = path.join(temp, "window.asar");
-        await refactorAsar(process.env.ANTIGRAVITY_TEST_ASAR, base);
-        const original = fs.readFileSync(base), archive = readArchive(base);
-        const shadow = path.join(temp, "shadow.asar"), startup = path.join(temp, "startup.asar"), both = path.join(temp, "both.asar"), again = path.join(temp, "again.asar");
-        assert.deepEqual(applyPatches(base, shadow, ["settings-shadow"]).changedFiles, ["dist/preload.js"]);
-        assert.deepEqual(applyPatches(base, startup, ["startup-appearance"]).changedFiles, ["dist/utils.js", "dist/loadingOverlay.js", "dist/startupAppearance.js"]);
-        applyPatches(shadow, both, ["startup-appearance"]); applyPatches(both, again);
+        const icon = path.resolve(__dirname, "../assets/icon.png");
+        const original = fs.readFileSync(sourceAsar), archive = readArchive(sourceAsar);
+        const shadow = path.join(temp, "shadow.asar");
+        const startup = path.join(temp, "startup.asar");
+        const both = path.join(temp, "both.asar");
+        const again = path.join(temp, "again.asar");
+
+        assert.deepEqual(applyPatches(sourceAsar, shadow, ["settings-shadow"]).changedFiles, ["dist/preload.js"]);
+        assert.deepEqual(applyPatches(sourceAsar, startup, ["startup-appearance"]).changedFiles,
+            ["dist/utils.js", "dist/loadingOverlay.js", "dist/startupAppearance.js"]);
+
+        const report = applyPatches(shadow, both, ["startup-appearance"], { icon });
+        assert.equal(report.iconReplaced, true);
+        assert.deepEqual(report.changedFiles, ["dist/utils.js", "dist/loadingOverlay.js", "dist/startupAppearance.js", "icon.png"]);
+
+        fs.chmodSync(both, 0o600);
+        const rerun = applyPatches(both, again, undefined, { icon });
+        assert.deepEqual(rerun.changedFiles, []);
         assert.deepEqual(fs.readFileSync(both), fs.readFileSync(again));
+        assert.equal(fs.statSync(again).mode & 0o777, fs.statSync(both).mode & 0o777);
+
         const result = readArchive(both);
+        assert.deepEqual(result.extractFile("icon.png"), fs.readFileSync(icon));
         await checkLoadingLayout(result.extractFile("dist/loadingOverlay.js").toString());
         await checkLoadingClose(result.extractFile("dist/loadingOverlay.js").toString());
-        const allowed = new Set(["dist/preload.js", "dist/utils.js", "dist/loadingOverlay.js"]);
-        function check(dir, prefix = "") { for (const [name, entry] of Object.entries(dir.files)) {
-            const filename = prefix + name;
-            if (entry.files) check(entry, filename + "/");
-            else if (!entry.unpacked && !entry.link && !allowed.has(filename)) assert.deepEqual(result.extractFile(filename), archive.extractFile(filename));
-        } }
+
+        const allowed = new Set(["icon.png", "dist/preload.js", "dist/utils.js", "dist/loadingOverlay.js", "dist/startupAppearance.js"]);
+        function check(dir, prefix = "") {
+            for (const [name, entry] of Object.entries(dir.files)) {
+                const filename = prefix + name;
+                if (entry.files) check(entry, filename + "/");
+                else if (!entry.unpacked && !entry.link && !allowed.has(filename)) {
+                    assert.deepEqual(result.extractFile(filename), archive.extractFile(filename), filename);
+                }
+            }
+        }
         check(archive.header);
-        assert.deepEqual(fs.readFileSync(base), original);
-        assert.throws(() => applyPatches(base, base), /new output/);
-        const header = structuredClone(archive.header), payload = archive.buffer.subarray(8 + archive.headerSize);
-        const drift = Buffer.concat([archive.extractFile("dist/loadingOverlay.js"), Buffer.from("\n")]);
-        header.files.dist.files["loadingOverlay.js"] = { size: drift.length, offset: String(payload.length) };
-        const bad = path.join(temp, "bad.asar"), rejected = path.join(temp, "rejected.asar");
-        fs.writeFileSync(bad, Buffer.concat([encodeAsarHeader(header), payload, drift]));
-        assert.throws(() => applyPatches(bad, rejected), /SHA-256/); assert.equal(fs.existsSync(rejected), false);
-        assert.throws(() => applyPatches(base, rejected, ["unknown"]), /Unknown/);
+        assert.deepEqual(fs.readFileSync(sourceAsar), original);
+
+        // Reject drift in each locked target without creating output.
+        for (const target of ["dist/preload.js", "dist/utils.js", "dist/loadingOverlay.js"]) {
+            const bad = path.join(temp, `bad-${path.basename(target)}.asar`);
+            const rejected = path.join(temp, `rejected-${path.basename(target)}.asar`);
+            const drifted = Buffer.concat([archive.extractFile(target), Buffer.from("\n")]);
+            replaceFixtureEntry(sourceAsar, bad, target, drifted);
+            assert.throws(() => applyPatches(bad, rejected), /SHA-256/);
+            assert.equal(fs.existsSync(rejected), false);
+        }
+
+        // Reject mixed half-patched startup-appearance archive.
+        const mixed = path.join(temp, "mixed.asar");
+        const mixedRejected = path.join(temp, "mixed-rejected.asar");
+        replaceFixtureEntry(both, mixed, "dist/loadingOverlay.js", archive.extractFile("dist/loadingOverlay.js"));
+        assert.throws(() => applyPatches(mixed, mixedRejected), /Mixed startup-appearance patch state/);
+        assert.equal(fs.existsSync(mixedRejected), false);
+
+        // Reject unknown / empty patch selection and non-PNG icons without producing output.
+        const rejected = path.join(temp, "rejected.asar");
+        assert.throws(() => applyPatches(sourceAsar, rejected, ["unknown"]), /Unknown/);
+        assert.throws(() => applyPatches(sourceAsar, rejected, []), /Unknown or empty/);
+        assert.throws(() => applyPatches(sourceAsar, rejected, { icon: __filename }), /must be a PNG/);
+        assert.equal(fs.existsSync(rejected), false);
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("reads newer versions, validates metadata, and preserves unrelated upstream code byte-for-byte", () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-upgrade-"));
+    try {
+        const newer = path.join(temp, "newer.asar");
+        const patched = path.join(temp, "patched.asar");
+        const badMeta = path.join(temp, "bad-meta.asar");
+        const rejected = path.join(temp, "rejected.asar");
+        const archive = readArchive(sourceAsar);
+        const metadata = JSON.parse(archive.extractFile("package.json"));
+        metadata.version = "99.1.0";
+        replaceFixtureEntry(sourceAsar, newer, "package.json", JSON.stringify(metadata));
+        assert.equal(applyPatches(newer, patched).version, "99.1.0");
+
+        metadata.version = "invalid version!";
+        replaceFixtureEntry(sourceAsar, badMeta, "package.json", JSON.stringify(metadata));
+        assert.throws(() => applyPatches(badMeta, rejected), /Unsupported Antigravity metadata/);
+        assert.equal(fs.existsSync(rejected), false);
+
+        const result = readArchive(patched);
+        // Verify untouched upstream modules remain byte-identical.
+        for (const untouched of ["dist/ipcHandlers.js", "dist/hubZoom.js", "dist/customWindowControls.js"]) {
+            assert.deepEqual(result.extractFile(untouched), archive.extractFile(untouched), untouched);
+        }
+        // Verify unrelated sections inside patched modules remain byte-identical.
+        for (const [file, start, end] of [
+            ["dist/utils.js", "    const wslBadge =", "    const windowOptions ="],
+            ["dist/utils.js", "        webPreferences: {", "\n    };"],
+            ["dist/utils.js", "    // `BaseWindow` does not mirror", "    hubContents.setWindowOpenHandler"],
+            ["dist/preload.js", "    getPathForFile:", "    setTitleBarOverlay:"],
+            ["dist/preload.js", "    showContextMenu:", null],
+        ]) {
+            const orig = archive.extractFile(file).toString();
+            const begin = orig.indexOf(start);
+            const finish = end === null ? orig.length : orig.indexOf(end, begin);
+            assert.ok(begin >= 0 && finish > begin, `${file}: upstream section exists`);
+            assert.ok(result.extractFile(file).toString().includes(orig.slice(begin, finish)), `${file}: upstream section preserved`);
+        }
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("refuses source overwrite directly, via symlink/hardlink alias, or onto existing/dangling outputs", () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-alias-"));
+    try {
+        const source = path.join(temp, "source.asar");
+        const symlink = path.join(temp, "input-symlink.asar");
+        const hardlink = path.join(temp, "input-hardlink.asar");
+        const existing = path.join(temp, "existing.asar");
+        const dangling = path.join(temp, "dangling.asar");
+        const output = path.join(temp, "output.asar");
+        fs.copyFileSync(sourceAsar, source);
+        fs.symlinkSync(source, symlink);
+        fs.linkSync(source, hardlink);
+        fs.writeFileSync(existing, "existing");
+        fs.symlinkSync(path.join(temp, "missing.asar"), dangling);
+        const legacyTemp = `${output}.tmp-${process.pid}`;
+        fs.symlinkSync(source, legacyTemp);
+        const before = crypto.createHash("sha256").update(fs.readFileSync(source)).digest("hex");
+
+        assert.throws(() => applyPatches(source, source), /Refusing to overwrite/);
+        assert.throws(() => applyPatches(symlink, source), /symlink or hardlink alias/);
+        assert.throws(() => applyPatches(source, hardlink), /symlink or hardlink alias/);
+        assert.throws(() => applyPatches(source, existing), /new output path/);
+        assert.throws(() => applyPatches(source, dangling), /new output path/);
+
+        // Pre-planted legacy temporary symlink is ignored because staging uses mkdtempSync.
+        applyPatches(source, output);
+        assert.equal(crypto.createHash("sha256").update(fs.readFileSync(source)).digest("hex"), before);
+        assert.equal(fs.lstatSync(legacyTemp).isSymbolicLink(), true);
+        assert.equal(fs.readFileSync(existing, "utf8"), "existing");
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("apply.js contains no host-specific output paths", () => {
+    const source = fs.readFileSync(path.join(__dirname, "../tools/asar-patches/apply.js"), "utf8");
+    assert.doesNotMatch(source, /antigravity-asar\./);
+    assert.doesNotMatch(source, /Antigravity-x64\/resources\/app\.asar/);
+});
+
+test("actual createWindow aligns custom loading buttons, zoom, corners and INHERIT theme sync across modes", () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "create-window-"));
+    try {
+        const patchedPath = path.join(temp, "patched.asar");
+        applyPatches(sourceAsar, patchedPath, ["startup-appearance"]);
+        const patched = readArchive(patchedPath);
+        const utilsSource = patched.extractFile("dist/utils.js").toString();
+        const loadingSource = patched.extractFile("dist/loadingOverlay.js").toString();
+        const debugSource = patched.extractFile("dist/debugConsole.js").toString();
+        const settingsPath = path.join(temp, "settings.json");
+
+        const scenarios = [
+            { customEnabled: true, redesign: false, zoomLevel: "0", expectedTop: "top: 1px;", expectedRight: "right: 8px;", hasTransform: false },
+            { customEnabled: true, redesign: true, zoomLevel: "0", expectedTop: "top: 11px;", expectedRight: "right: 8px;", hasTransform: false },
+            { customEnabled: true, redesign: false, zoomLevel: "1", expectedTop: "top: 1.2px;", expectedRight: "right: 9.6px;", hasTransform: true },
+            { customEnabled: false, redesign: false, zoomLevel: "0", expectedTop: null, expectedRight: null, hasTransform: false },
+        ];
+
+        for (const scenario of scenarios) {
+            fs.writeFileSync(settingsPath, JSON.stringify({
+                userSettings: {
+                    themeMode: "INHERIT",
+                    customThemeSeedsLight: { background: "#FAF4E5", foregroundOverride: "#435155" },
+                    customThemeSeedsDark: { background: "#24273A", foregroundOverride: "#CAD3F5" },
+                },
+            }));
+            const nativeTheme = new EventEmitter();
+            nativeTheme.shouldUseDarkColors = true;
+
+            class Window extends EventEmitter {
+                constructor(options) {
+                    super();
+                    this.options = options;
+                    this.overlayCalls = [];
+                    this.views = [];
+                    this.contentView = Object.assign(new EventEmitter(), {
+                        getBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+                        addChildView: view => this.views.push(view),
+                        removeChildView() {},
+                    });
+                    this.webContents = new EventEmitter();
+                    this.webContents.getZoomFactor = () => 1;
+                    this.webContents.setWindowOpenHandler = () => {};
+                }
+                setTitleBarOverlay(options) {
+                    if (this.options.titleBarOverlay === false) throw new Error("TitleBarOverlay is disabled");
+                    this.overlayCalls.push(options);
+                }
+                isDestroyed() { return false; }
+                isMaximized() { return false; }
+                isFullScreen() { return false; }
+                loadURL() { return Promise.resolve(); }
+                getContentSize() { return [800, 600]; }
+            }
+            class MockView {
+                constructor(options) {
+                    this.options = options;
+                    this.radii = [];
+                    this.backgrounds = [];
+                    this.scripts = [];
+                    this.webContents = Object.assign(new EventEmitter(), {
+                        loadURL: url => {
+                            this.html = url.startsWith("data:text/html;charset")
+                                ? decodeURIComponent(url.split(",").slice(1).join(","))
+                                : url;
+                            return Promise.resolve();
+                        },
+                        executeJavaScript: async script => { this.scripts.push(script); },
+                        setWindowOpenHandler() {},
+                        isDestroyed: () => false,
+                        close: () => { this.webContents = undefined; },
+                        getZoomFactor: () => 1,
+                    });
+                }
+                setBackgroundColor(c) { this.backgrounds.push(c); }
+                setBorderRadius(r) { this.radii.push(r); }
+                setBounds() {}
+            }
+            const electron = {
+                nativeTheme, BaseWindow: Window, BrowserWindow: Window, WebContentsView: MockView,
+                app: { getName: () => "test", isPackaged: true },
+            };
+            const loadingExports = {};
+            vm.runInNewContext(loadingSource, {
+                exports: loadingExports, URL, require: id => {
+                    if (id === "crypto") return crypto;
+                    if (id === "electron") return electron;
+                    if (id === "./utils") return { getHubWebContents: win => win.webContents };
+                    assert.equal(id, "./startupAppearance");
+                    return startupAppearance;
+                },
+            });
+            const debugConsole = {};
+            vm.runInNewContext(debugSource, { exports: debugConsole, require: () => electron });
+            const storageItems = {
+                "enable-custom-window-controls": scenario.customEnabled,
+                "jetski.developer.customFlagOverrides": JSON.stringify({ "windows-titlebar-redesign": scenario.redesign }),
+                zoomLevel: scenario.zoomLevel,
+            };
+            const storageManager = {
+                getItemsSync: () => storageItems,
+                getItems: async () => storageItems,
+                updateItems: async () => {},
+            };
+            const exports = {};
+            vm.runInNewContext(utilsSource, {
+                exports, __dirname, process: { platform: "linux", env: {} }, console, URL,
+                require: id => {
+                    if (id === "electron") return electron;
+                    if (id === "./constants") return { CUSTOM_WINDOW_CONTROLS_FLAG: "enable-custom-window-controls", WCV_THREE_LAYER_STACK_FLAG: "enable-wcv-three-layer-stack", CUSTOM_FLAG_OVERRIDES_STORAGE_KEY: "jetski.developer.customFlagOverrides" };
+                    if (id === "./windowState") return { DEFAULT_TITLE_BAR_OVERLAY_HEIGHT: 30, resolveInitialWindowState: () => ({ width: 800, height: 600 }), trackWindowState() {} };
+                    if (id === "./startupAppearance") return startupAppearance;
+                    if (id === "./debugConsole") return debugConsole;
+                    if (id === "path") return path;
+                    if (id === "fs") return fs;
+                    if (id === "./paths") return { getSettingsPbPath: () => settingsPath, getAppStoragePath: () => path.join(temp, "missing-storage.json") };
+                    if (id === "./wsl") return { getActiveWslDistro: () => undefined };
+                    if (id === "./keybindings") return { registerKeybindings() {} };
+                    if (id === "./computer/previewViewers") return { registerPreviewViewer() {} };
+                    if (id === "./remote/windowBackends") return { isLocalAppWindow: () => true };
+                    if (id === "./customWindowControls") return { CUSTOM_WINDOW_CONTROLS_ARG: "--agy-custom-window-controls=1", forwardMaximizedState() {} };
+                    if (id === "./mcpAppViews") return { MCP_APP_VIEWS_ARG: "--agy-mcp-app-views=1", installMcpAppViewAttachPolicy() {} };
+                    if (id === "./browserStream/captureWindow") return { disposeCaptureWindow() {} };
+                    if (id === "./loadingOverlay") return loadingExports;
+                    return {};
+                },
+            });
+
+            const win = exports.createWindow("https://localhost/", storageManager);
+            const [curtainView, hubView, loadingView] = win.views;
+            assert.equal(curtainView.radii.at(-1), 8);
+            assert.equal(hubView.radii.at(-1), 8);
+            assert.equal(loadingView.radii.at(-1), 8);
+            assert.equal(loadingView.backgrounds[0], "#24273A");
+            assert.match(loadingView.html, /background:\s*#24273A;/);
+            assert.match(loadingView.html, /color:\s*#CAD3F5;/);
+
+            if (scenario.customEnabled) {
+                assert.equal(win.options.titleBarOverlay, false);
+                assert.ok(loadingView.html.includes(scenario.expectedTop), `missing ${scenario.expectedTop}`);
+                assert.ok(loadingView.html.includes(scenario.expectedRight), `missing ${scenario.expectedRight}`);
+                assert.equal(loadingView.html.includes("transform: scale("), scenario.hasTransform);
+                assert.match(loadingView.html, /\.window-controls a \{[^}]*color: inherit;/);
+                assert.match(loadingView.html, /color-mix\(in srgb, currentColor 10%, transparent\)/);
+            } else {
+                assert.deepEqual({ ...win.options.titleBarOverlay }, { color: "#24273A", symbolColor: "#CAD3F5", height: 30 });
+                assert.equal(loadingView.html.includes(".window-controls"), false);
+            }
+
+            // Live system theme flip during splash must sync loading page AND native fallback (never throwing on custom mode).
+            loadingView.webContents.emit("did-finish-load");
+            nativeTheme.shouldUseDarkColors = false;
+            assert.doesNotThrow(() => nativeTheme.emit("updated"));
+            assert.equal(loadingView.backgrounds.at(-1), "#FAF4E5");
+            assert.match(loadingView.scripts.at(-1), /#FAF4E5/);
+            assert.match(loadingView.scripts.at(-1), /#435155/);
+            if (scenario.customEnabled) {
+                assert.equal(win.overlayCalls.length, 0);
+            } else {
+                assert.deepEqual({ ...win.overlayCalls.at(-1) }, { color: "#FAF4E5", symbolColor: "#435155" });
+            }
+
+            assert.doesNotThrow(() => win.emit("closed"));
+            assert.equal(win.contentView.listenerCount("bounds-changed"), 0);
+            assert.equal(nativeTheme.listenerCount("updated"), 0);
+        }
     } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -184,7 +358,8 @@ async function checkLoadingLayout(source) {
         setBounds(value) { this.bounds = { ...value }; }
     }
     const exports = {};
-    vm.runInNewContext(source, { exports, require: name => {
+    vm.runInNewContext(source, { exports, URL, require: name => {
+        if (name === "crypto") return crypto;
         if (name === "electron") return { WebContentsView };
         if (name === "./utils") return { getHubWebContents: () => win.webContents };
         assert.equal(name, "./startupAppearance");
@@ -227,19 +402,20 @@ async function checkLoadingClose(source) {
             addChildView: view => { child = view; }, removeChildView() {} });
         class WebContentsView {
             constructor() {
-                this.webContents = { loadURL: async () => {}, isDestroyed: () => closes > 0,
-                    close: () => { closes++; this.webContents = undefined; } };
+                this.webContents = Object.assign(new EventEmitter(), { loadURL: async () => {}, isDestroyed: () => closes > 0,
+                    close: () => { closes++; this.webContents = undefined; } });
             }
             setBounds() {} setBackgroundColor() {} setBorderRadius() {}
         }
         const exports = {};
-        vm.runInNewContext(source, { exports, require: name => {
+        vm.runInNewContext(source, { exports, URL, require: name => {
+            if (name === "crypto") return crypto;
             if (name === "electron") return { WebContentsView };
             if (name === "./utils") return { getHubWebContents: () => win.webContents };
             assert.equal(name, "./startupAppearance");
-            return { prepareLoadingView, waitForPaintedTheme: () => ready };
+            return { prepareLoadingView: startupAppearance.prepareLoadingView, waitForPaintedTheme: () => ready };
         } });
-        exports.attachLoadingOverlay(win, "#cccccc", "#101010", { waitForHubTheme: phase !== "ssh-handoff" });
+        exports.attachLoadingOverlay(win, "#cccccc", "#101010", { customWindowControls: true, waitForHubTheme: phase !== "ssh-handoff" });
         if (phase !== "before-load") win.webContents.emit("did-finish-load");
         if (phase === "ssh-handoff") assert.equal(closes, 1, "SSH pages hand off at document load");
         if (phase === "after-handoff") { releaseTheme(); await new Promise(setImmediate); }

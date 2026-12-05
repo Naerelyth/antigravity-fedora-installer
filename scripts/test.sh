@@ -12,4 +12,4 @@ archive=${1:-${ANTIGRAVITY_ARCHIVE:-$HOME/TMP/Antigravity.tar.gz}}
 test_dir=$(mktemp -d /tmp/antigravity-tests.XXXXXX)
 trap 'rm -rf -- "$test_dir"' EXIT
 tar -xOf "$archive" Antigravity-x64/resources/app.asar > "$test_dir/app.asar"
-ANTIGRAVITY_TEST_ASAR="$test_dir/app.asar" node --test "$project_dir"/test/*.test.js "$project_dir"/tools/window-controls/test/*.test.js
+ANTIGRAVITY_TEST_ASAR="$test_dir/app.asar" node --test "$project_dir"/test/*.test.js

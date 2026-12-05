@@ -18,6 +18,45 @@ function startupColors(settingsPath, isLight, fs = require("node:fs")) {
     catch { return defaults; }
 }
 
+function readAppStorage(storagePath, storageManager, fs = require("node:fs")) {
+    if (typeof storageManager?.getItemsSync === "function") {
+        try {
+            const items = storageManager.getItemsSync();
+            if (items && typeof items === "object" && !Array.isArray(items)) return items;
+        }
+        catch {}
+    }
+    try {
+        if (storagePath && fs.existsSync(storagePath)) {
+            const items = JSON.parse(fs.readFileSync(storagePath, "utf8"));
+            if (items && typeof items === "object" && !Array.isArray(items)) return items;
+        }
+    }
+    catch {}
+    return {};
+}
+
+// Match the Hub's custom window controls position and zoom on the loading screen:
+// default 30px Linux menu bar places 28px buttons at (30 - 28) / 2 = 1px;
+// windows-titlebar-redesign (46px height, 4px top padding) places them at 11px.
+function loadingControlsLayout(storagePath, storageManager, fs = require("node:fs")) {
+    const items = readAppStorage(storagePath, storageManager, fs);
+    let redesign = items["windows-titlebar-redesign"] === true || items["windows-titlebar-redesign"] === "true";
+    const rawOverrides = items["jetski.developer.customFlagOverrides"];
+    if (typeof rawOverrides === "string") {
+        try {
+            const override = JSON.parse(rawOverrides)?.["windows-titlebar-redesign"];
+            if (typeof override === "boolean") redesign = override;
+        }
+        catch {}
+    }
+    const rawZoom = items.zoomLevel;
+    const level = typeof rawZoom === "number" ? rawZoom
+        : typeof rawZoom === "string" && rawZoom.trim() !== "" ? Number(rawZoom) : NaN;
+    const controlsZoom = Number.isFinite(level) ? Math.min(5, Math.max(0.25, Math.pow(1.2, level))) : 1;
+    return { controlsTop: redesign ? 11 : 1, controlsZoom };
+}
+
 function prepareWindowCorners(win, views) {
     const update = () => {
         const radius = win.isMaximized() || win.isFullScreen() ? 0 : 8;
@@ -54,7 +93,7 @@ function prepareLoadingView(win, view, backgroundColor, options = {}) {
                 { readFileSync: () => settings });
             dispose.backgroundColor = colors.backgroundColor;
             view.setBackgroundColor(colors.backgroundColor);
-            options.updateControls(colors);
+            options.updateControls?.(colors);
             repaint();
         }
         catch (error) { console.warn("[startup-appearance] Failed to follow system theme", error); }
@@ -108,7 +147,7 @@ function paintedTheme(backgroundColor, timeout = 10000, page = window) {
         const timer = page.setTimeout(() => finish(false), timeout);
         const check = () => {
             const doc = page.document;
-            const ready = doc.body && doc.querySelector('[data-testid="title-menu-bar"]')
+            const ready = doc.body && doc.querySelector('[data-testid="title-menu-bar"], [data-testid="custom-window-controls"]')
                 && rgb(page.getComputedStyle(doc.body).backgroundColor) === expected;
             readyFrames = ready ? readyFrames + 1 : 0;
             if (readyFrames >= 2) finish(true);
@@ -143,4 +182,4 @@ async function waitForPaintedTheme(contents, backgroundColor) {
     }
 }
 
-module.exports = { startupColors, prepareWindowCorners, prepareLoadingView, paintedTheme, waitForPaintedTheme };
+module.exports = { startupColors, loadingControlsLayout, prepareWindowCorners, prepareLoadingView, paintedTheme, waitForPaintedTheme };

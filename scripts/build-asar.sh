@@ -13,22 +13,16 @@ trap 'rm -rf -- "$work_dir"' EXIT
 tar -xOf "$archive" Antigravity-x64/resources/app.asar \
   > "$work_dir/original.asar"
 
-# 2. 窗口按钮修复及图标替换
-node tools/window-controls/refactor-asar.js \
-  "$work_dir/original.asar" \
-  "$work_dir/window-controls.asar" \
-  --icon assets/icon.png \
-  > "$asar_dir/refactor.json"
-
-# 3. 应用独立外观补丁，生成最终 ASAR
+# 2. 应用独立外观补丁及图标替换，生成最终 ASAR
 node tools/asar-patches/apply.js \
-  "$work_dir/window-controls.asar" \
+  "$work_dir/original.asar" \
   "$work_dir/app.asar" \
-  > "$asar_dir/appearance-patches.json"
+  --icon assets/icon.png \
+  > "$asar_dir/patches.json"
 
-# 4. 运行与 RPM 构建相同的测试
+# 3. 运行与 RPM 构建相同的测试
 ANTIGRAVITY_TEST_ASAR="$work_dir/original.asar" \
-  node --test test/*.test.js tools/window-controls/test/*.test.js
+  node --test test/*.test.js
 
 cp -- "$work_dir/app.asar" "$asar_dir/app.asar"
 

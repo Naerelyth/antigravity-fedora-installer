@@ -23,7 +23,7 @@ function toRpmVersion(version) {
             String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join("");
         return `b${encoded}`;
     }).join(".");
-    // Build metadata has no SemVer precedence; retain it in refactor.json only.
+    // Build metadata has no SemVer precedence; retain it in patches.json only.
     return `${core}~${prerelease}`;
 }
 

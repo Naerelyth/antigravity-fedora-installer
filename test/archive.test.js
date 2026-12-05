@@ -5,8 +5,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { hash } = require("../../asar-patches/contracts");
-const { readArchive, encodeAsarHeader, patchArchive } = require("../../asar-patches/archive");
+const { hash } = require("../tools/asar-patches/contracts");
+const { readArchive, encodeAsarHeader, patchArchive } = require("../tools/asar-patches/archive");
 
 test("shared ASAR writer preserves untouched bytes, metadata and replacement order", () => {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "asar-writer-"));

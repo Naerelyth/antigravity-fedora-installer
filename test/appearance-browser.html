@@ -1,0 +1,113 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; background: #101010; color: #cad3f5; }
+.settings-modal-backdrop { position: fixed; inset: 0; z-index: 5000; background: rgba(0, 0, 0, .3); }
+.settings-modal-container {
+    position: absolute; inset: 80px; background: white;
+    border: 1px solid #333; border-radius: 12px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, .25);
+}
+.other-card { box-shadow: 0 4px 10px rgba(0, 0, 0, .2); }
+.window-controls {
+    position: fixed;
+    top: 1px;
+    right: 8px;
+    display: flex;
+    gap: 2px;
+}
+.window-controls a {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    color: inherit;
+    opacity: 0.8;
+}
+</style></head><body><pre id="result">RUNNING</pre>
+<script>window.module = { exports: {} };</script>
+<script src="../tools/startup-appearance/payload.js"></script>
+<script src="../tools/settings-shadow/payload.js"></script>
+<script>
+// Chrome's virtual clock does not reliably advance compositor frames. Use a
+// deterministic frame scheduler here; DOM, layout, canvas and CSS remain real browser APIs.
+window.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 16);
+window.cancelAnimationFrame = clearTimeout;
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
+const near = (actual, expected, eps = 0.25) => Math.abs(actual - expected) <= eps;
+
+(async () => {
+    if (document.readyState === "loading") {
+        await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+    }
+    // 1. settings-shadow removes only .settings-modal-container box-shadow.
+    const backdrop = document.createElement("div");
+    backdrop.className = "settings-modal-backdrop";
+    const panel = document.createElement("div");
+    panel.className = "settings-modal-container";
+    panel.style.boxShadow = "0 25px 50px -12px rgba(0,0,0,.25)";
+    const other = document.createElement("div");
+    other.className = "other-card";
+    backdrop.append(panel);
+    document.body.append(backdrop, other);
+    const panelStyle = getComputedStyle(panel);
+    assert(panelStyle.boxShadow === "none", "settings panel box-shadow must be none: " + panelStyle.boxShadow);
+    assert(panelStyle.borderRadius === "12px", "settings panel border-radius must be preserved");
+    assert(getComputedStyle(other).boxShadow !== "none", "unrelated element shadow must remain intact");
+    backdrop.remove();
+    other.remove();
+
+    // 2. Loading overlay .window-controls geometry, zoom scaling, and live color inheritance.
+    const controls = document.createElement("div");
+    controls.className = "window-controls";
+    controls.innerHTML = '<a class="minimize"></a><a class="maximize"></a><a class="close"></a>';
+    document.body.append(controls);
+    let rect = controls.getBoundingClientRect();
+    assert(near(rect.top, 1), "default loading controls top must be 1px, got " + rect.top);
+    assert(near(window.innerWidth - rect.right, 8), "default loading controls right must be 8px");
+    assert(near(rect.height, 28) && near(rect.width, 88), "default loading controls size must be 88x28");
+
+    // Redesign mode (46px header, 4px top padding -> top: 11px).
+    controls.style.top = "11px";
+    rect = controls.getBoundingClientRect();
+    assert(near(rect.top, 11), "redesign loading controls top must be 11px, got " + rect.top);
+
+    // Zoom level 1 (1.2x scale anchored at top right).
+    controls.style.top = "1.2px";
+    controls.style.right = "9.6px";
+    controls.style.transform = "scale(1.2)";
+    controls.style.transformOrigin = "top right";
+    rect = controls.getBoundingClientRect();
+    assert(near(rect.top, 1.2), "zoomed loading controls top must be 1.2px, got " + rect.top);
+    assert(near(window.innerWidth - rect.right, 9.6), "zoomed loading controls right must be 9.6px, got " + (window.innerWidth - rect.right));
+    assert(near(rect.height, 33.6) && near(rect.width, 105.6), "zoomed loading controls size must be 105.6x33.6");
+
+    // System theme switch during splash: updating body.style.color updates button color.
+    const link = controls.querySelector("a");
+    document.body.style.color = "#435155";
+    assert(getComputedStyle(link).color === "rgb(67, 81, 85)", "button must inherit light color");
+    document.body.style.color = "#cad3f5";
+    assert(getComputedStyle(link).color === "rgb(202, 211, 245)", "button must inherit dark color");
+    controls.remove();
+
+    // 3. paintedTheme resolves in real browser for both title-menu-bar and custom-window-controls shells.
+    for (const testId of ["title-menu-bar", "custom-window-controls"]) {
+        document.body.style.backgroundColor = "#101010";
+        let resolved = false;
+        const pending = paintedTheme("#24273a", 2000).then(ok => { resolved = ok; return ok; });
+        await new Promise(r => setTimeout(r, 40));
+        assert(!resolved, "must wait while marker and target color are absent");
+        const marker = document.createElement("div");
+        marker.dataset.testid = testId;
+        document.body.append(marker);
+        await new Promise(r => setTimeout(r, 40));
+        assert(!resolved, "must wait while background color does not match target");
+        document.body.style.backgroundColor = "#24273a";
+        assert(await pending === true, "must resolve once " + testId + " and target color are painted");
+        marker.remove();
+    }
+
+    document.getElementById("result").textContent = "PASS";
+})().catch(error => { document.getElementById("result").textContent = "FAIL: " + error.stack; });
+</script></body></html>

@@ -12,5 +12,5 @@
 仓库结构沿革：
 
 - 当前 Agent 版本的构建入口统一为仓库根目录的 [build.sh](../build.sh)，桌面启动项位于 [packaging/antigravity.desktop](../packaging/antigravity.desktop)。
-- 窗口控制修复代码与测试位于 [tools/window-controls/](../tools/window-controls/)。
+- ASAR 补丁工具位于 [tools/asar-patches/](../tools/asar-patches/)、[tools/startup-appearance/](../tools/startup-appearance/) 与 [tools/settings-shadow/](../tools/settings-shadow/)；早期针对原生 `titleBarOverlay` 的 `tools/window-controls/` 已于上游 `2.38.0` 推行自绘窗口按钮后移除。
 - 早期 Antigravity IDE 2.0.4 的 spec、桌面启动项及旧脚本已归档至 [legacy/antigravity-ide/](../legacy/antigravity-ide/)，不参与当前构建。

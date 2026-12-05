@@ -2,18 +2,22 @@
 // Run using an isolated Electron runtime, never the installed application's profile.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { app, BaseWindow, WebContentsView, ipcMain, nativeTheme } = require("electron");
+const { app, BaseWindow, WebContentsView, nativeTheme } = require("electron");
 const { startupColors } = require("../tools/startup-appearance/payload");
-const { createWindowControlsRuntime } = require("../tools/window-controls/payload/windowControls");
-if (!process.env.APPEARANCE_TEST_ASAR || !process.env.APPEARANCE_TEST_PROFILE) throw new Error("Explicit test ASAR and temporary profile required");
+
+if (!process.env.APPEARANCE_TEST_ASAR || !process.env.APPEARANCE_TEST_PROFILE) {
+    throw new Error("Explicit test ASAR and temporary profile required");
+}
 app.setPath("userData", process.env.APPEARANCE_TEST_PROFILE);
 app.on("window-all-closed", () => {});
 setTimeout(() => { console.error("Electron appearance test timed out"); app.exit(1); }, 15000).unref();
 process.on("uncaughtException", error => { console.error(error); app.exit(1); });
+
 // Isolate the loading module from the app's unrelated service dependencies.
 require.cache[process.env.APPEARANCE_TEST_ASAR + "/dist/utils.js"] = { exports: { getHubWebContents: win => win.webContents } };
 const { attachLoadingOverlay } = require(process.env.APPEARANCE_TEST_ASAR + "/dist/loadingOverlay.js");
 const { prepareWindowCorners } = require(process.env.APPEARANCE_TEST_ASAR + "/dist/startupAppearance.js");
+
 function createTestWindow(options) {
     const { webPreferences, ...windowOptions } = options;
     const win = new BaseWindow(windowOptions);
@@ -32,13 +36,19 @@ function createTestWindow(options) {
     void curtain.webContents.loadURL("data:text/html,<body style='background:%23101010'></body>");
     Object.defineProperty(win, "webContents", { get: () => hub.webContents });
     win.loadURL = url => hub.webContents.loadURL(url);
-    const layout = () => { const { width, height } = win.contentView.getBounds(); for (const view of [curtain, hub]) view.setBounds({ x: 0, y: 0, width, height }); };
-    win.contentView.on("bounds-changed", layout); layout();
+    const layout = () => {
+        const { width, height } = win.contentView.getBounds();
+        for (const view of [curtain, hub]) view.setBounds({ x: 0, y: 0, width, height });
+    };
+    win.contentView.on("bounds-changed", layout);
+    layout();
     const contents = [curtain.webContents, hub.webContents];
     win.once("closed", () => { for (const entry of contents) if (!entry.isDestroyed()) entry.close(); });
     return win;
 }
+
 const settleLayout = () => new Promise(resolve => setTimeout(resolve, 350));
+
 async function assertLoadingCentered(win, view) {
     const { width, height } = win.contentView.getBounds();
     assert.deepEqual(view.getBounds(), { x: 0, y: 0, width, height }, "loading view must fill the laid-out content view");
@@ -51,6 +61,7 @@ async function assertLoadingCentered(win, view) {
     assert.ok(Math.abs(center[0] * zoom - width / 2) <= 1, `logo center X: ${center[0] * zoom}, expected ${width / 2}`);
     assert.ok(Math.abs(center[1] * zoom - height / 2) <= 1, `logo center Y: ${center[1] * zoom}, expected ${height / 2}`);
 }
+
 async function closeTestWindow(win) {
     const closed = new Promise(resolve => win.once("closed", resolve));
     win.close();
@@ -58,34 +69,47 @@ async function closeTestWindow(win) {
     // Give delayed destruction/closed callbacks a chance to surface errors.
     await new Promise(resolve => setTimeout(resolve, 50));
 }
+
 app.whenReady().then(async () => {
-    const runtime = createWindowControlsRuntime(require("electron"));
-    const messages = [];
-    ipcMain.handle("window:set-title-bar-overlay", (event, options) => {
-        messages.push(options);
-        runtime.updateWindowControls(BaseWindow.getAllWindows().find(win => win.webContents === event.sender), options);
-    });
     const settingsPath = process.env.APPEARANCE_TEST_PROFILE + "/loading-theme.json";
-    fs.writeFileSync(settingsPath, JSON.stringify({ userSettings: { themeMode: "INHERIT",
-        customThemeSeedsLight: { background: "#faf4e5", foregroundOverride: "#435155" },
-        customThemeSeedsDark: { background: "#24273a", foregroundOverride: "#cad3f5" } } }));
-    const themeWin = createTestWindow({ show: true, width: 640, height: 480, title: "Startup theme regression",
-        backgroundColor: "#24273a", titleBarStyle: "hidden", titleBarOverlay: runtime.createTitleBarOverlay() });
-    let overlay; const setOverlay = themeWin.setTitleBarOverlay.bind(themeWin);
-    themeWin.setTitleBarOverlay = options => { overlay = options; setOverlay(options); };
-    runtime.installWindowControls(themeWin, { symbolColor: "#cad3f5", shouldFollowSystemTheme: () => true });
-    attachLoadingOverlay(themeWin, "#cad3f5", "#24273a", { nativeTheme, settingsPath,
-        updateControls: colors => runtime.updateWindowControls(themeWin, { symbolColor: colors.foregroundColor }) });
+    fs.writeFileSync(settingsPath, JSON.stringify({
+        userSettings: {
+            themeMode: "INHERIT",
+            customThemeSeedsLight: { background: "#faf4e5", foregroundOverride: "#435155" },
+            customThemeSeedsDark: { background: "#24273a", foregroundOverride: "#cad3f5" },
+        },
+    }));
+
+    // 1. Custom window controls mode: verify alignment (top: 1px) and INHERIT live color sync on buttons.
+    const themeWin = createTestWindow({
+        show: true, width: 640, height: 480, title: "Startup theme regression",
+        backgroundColor: "#24273a", titleBarStyle: "hidden", titleBarOverlay: false,
+    });
+    attachLoadingOverlay(themeWin, "#cad3f5", "#24273a", {
+        customWindowControls: true, controlsTop: 1, controlsZoom: 1, nativeTheme, settingsPath,
+    });
     const themeView = themeWin.contentView.children.at(-1);
     await new Promise(resolve => themeView.webContents.once("did-finish-load", resolve));
+    const controlsRect = await themeView.webContents.executeJavaScript(
+        "(() => { const r = document.querySelector('.window-controls').getBoundingClientRect(); return { top: r.top, right: window.innerWidth - r.right, height: r.height }; })()",
+    );
+    assert.ok(Math.abs(controlsRect.top - 1) <= 0.5, `loading controls top: ${controlsRect.top}`);
+    assert.ok(Math.abs(controlsRect.right - 8) <= 0.5, `loading controls right: ${controlsRect.right}`);
+    assert.ok(Math.abs(controlsRect.height - 28) <= 0.5, `loading controls height: ${controlsRect.height}`);
+
     const originalThemeSource = nativeTheme.themeSource;
-    for (const [source, bg, fg] of [["light", "rgb(250, 244, 229)", "#435155"], ["dark", "rgb(36, 39, 58)", "#cad3f5"], ["light", "rgb(250, 244, 229)", "#435155"]]) {
+    for (const [source, bg, fg] of [
+        ["light", "rgb(250, 244, 229)", "rgb(67, 81, 85)"],
+        ["dark", "rgb(36, 39, 58)", "rgb(202, 211, 245)"],
+        ["light", "rgb(250, 244, 229)", "rgb(67, 81, 85)"],
+    ]) {
         nativeTheme.themeSource = source;
-        // Explicitly deliver the initial state too if this was already the OS theme.
         nativeTheme.emit("updated");
         await settleLayout();
-        assert.equal(await themeView.webContents.executeJavaScript("getComputedStyle(document.body).backgroundColor"), bg);
-        assert.equal(overlay.symbolColor, fg); assert.equal(overlay.color, "#00000000");
+        const actual = await themeView.webContents.executeJavaScript(
+            "[getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.window-controls a')).color]",
+        );
+        assert.deepEqual(actual, [bg, fg]);
         assert.ok(!themeView.webContents.isDestroyed());
     }
     // Handoff must follow the latest light palette, not its initial dark target.
@@ -95,12 +119,14 @@ app.whenReady().then(async () => {
     assert.equal(themeView.webContents, undefined);
     await closeTestWindow(themeWin);
     nativeTheme.themeSource = originalThemeSource;
-    // Attach before the first compositor configure, just as createWindow does.
-    // Run this entry with --force-device-scale-factor=1.33 as well as normally.
+
+    // 2. Layout & centering under resize, maximize, and zoom.
     for (const [width, height] of [[1024, 768], [1400, 900]]) {
-        const win = createTestWindow({ show: true, width, height, title: "Startup layout regression test",
-            backgroundColor: "#24273a", titleBarStyle: "hidden", titleBarOverlay: runtime.createTitleBarOverlay() });
-        attachLoadingOverlay(win, "#cad3f5", "#24273a");
+        const win = createTestWindow({
+            show: true, width, height, title: "Startup layout regression test",
+            backgroundColor: "#24273a", titleBarStyle: "hidden", titleBarOverlay: false,
+        });
+        attachLoadingOverlay(win, "#cad3f5", "#24273a", { customWindowControls: true, controlsTop: 1, controlsZoom: 1 });
         const view = win.contentView.children.at(-1);
         await new Promise(resolve => view.webContents.once("did-finish-load", resolve));
         await settleLayout();
@@ -114,18 +140,24 @@ app.whenReady().then(async () => {
         view.webContents.setZoomFactor(1);
         await closeTestWindow(win);
     }
+
+    // 3. Light/dark custom seeds, 8/0 DIP corners, delayed theme handoff, and lifecycle cleanup.
     for (const isLight of [true, false]) {
-        const colors = startupColors("unused", isLight, { readFileSync: () => JSON.stringify({ userSettings: {
-            customThemeSeedsLight: { background: "#FAF4E5", foregroundOverride: "#435155" },
-            customThemeSeedsDark: { background: "#24273A", foregroundOverride: "#CAD3F5" },
-        } }) });
-        const win = createTestWindow({ show: true, width: 640, height: 480, title: "Appearance regression test",
-            backgroundColor: colors.backgroundColor, titleBarStyle: "hidden",
-            titleBarOverlay: runtime.createTitleBarOverlay({ color: colors.backgroundColor, symbolColor: colors.foregroundColor }) });
-        runtime.installWindowControls(win, { color: colors.backgroundColor, symbolColor: colors.foregroundColor });
+        const colors = startupColors("unused", isLight, {
+            readFileSync: () => JSON.stringify({
+                userSettings: {
+                    customThemeSeedsLight: { background: "#FAF4E5", foregroundOverride: "#435155" },
+                    customThemeSeedsDark: { background: "#24273A", foregroundOverride: "#CAD3F5" },
+                },
+            }),
+        });
+        const win = createTestWindow({
+            show: true, width: 640, height: 480, title: "Appearance regression test",
+            backgroundColor: colors.backgroundColor, titleBarStyle: "hidden", titleBarOverlay: false,
+        });
         await win.loadURL("data:text/html,<body style='margin:0'></body>");
         const originalChildren = win.contentView.children.length;
-        attachLoadingOverlay(win, colors.foregroundColor, colors.backgroundColor);
+        attachLoadingOverlay(win, colors.foregroundColor, colors.backgroundColor, { customWindowControls: true });
         const view = win.contentView.children.at(-1);
         const loadingContents = view.webContents;
         await new Promise(resolve => view.webContents.once("did-finish-load", resolve));
@@ -148,7 +180,7 @@ app.whenReady().then(async () => {
         assert.deepEqual(win.cornerRadii, [8, 8]);
         await settleLayout(); await assertLoadingCentered(win, view);
         const destroyed = new Promise(resolve => view.webContents.once("destroyed", resolve));
-        await win.loadURL("data:text/html," + encodeURIComponent(`<body style="background:#101010"><div data-testid="title-menu-bar">Loaded</div></body>`));
+        await win.loadURL("data:text/html," + encodeURIComponent('<body style="background:#101010"><div data-testid="title-menu-bar">Loaded</div></body>'));
         assert.ok(!loadingContents.isDestroyed(), "document load must not remove the custom themed loading view");
         assert.equal(win.webContents.getBackgroundThrottling(), false);
         await new Promise(resolve => setTimeout(resolve, 150));
@@ -166,22 +198,21 @@ app.whenReady().then(async () => {
         win.unmaximize(); await mainRestored; assert.deepEqual(win.cornerRadii, [8, 8]);
         await closeTestWindow(win);
     }
-    const win = createTestWindow({ show: true, width: 640, height: 480, title: "Titlebar regression test",
-        titleBarStyle: "hidden", titleBarOverlay: runtime.createTitleBarOverlay(), webPreferences: {
+
+    // 4. Sandboxed preload settings-shadow patch.
+    const win = createTestWindow({
+        show: true, width: 640, height: 480, title: "Settings shadow regression test",
+        titleBarStyle: "hidden", titleBarOverlay: false,
+        webPreferences: {
             preload: process.env.APPEARANCE_TEST_ASAR + "/dist/preload.js", sandbox: true, contextIsolation: true,
-        } });
-    const nativeCalls = [], nativeSet = win.setTitleBarOverlay.bind(win);
-    win.setTitleBarOverlay = options => { nativeCalls.push(options); nativeSet(options); };
-    runtime.installWindowControls(win);
-    await win.loadURL("data:text/html," + encodeURIComponent(`<html><head><style>body{margin:0}.settings-modal-backdrop{position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.3)}.settings-modal-container{position:absolute;inset:80px;background:white;box-shadow:0 25px 50px -12px rgba(0,0,0,.25)}</style></head><body><div data-testid="title-menu-bar" style="height:35px;background:#24273a"></div><div class="settings-modal-backdrop"><div class="settings-modal-container"></div></div></body></html>`));
-    for (const color of ["#24273a", "#faf4e5"]) {
-        await win.webContents.executeJavaScript(`document.querySelector('[data-testid="title-menu-bar"]').style.background=${JSON.stringify(color)};window.electronNative.setTitleBarOverlay({color:'#ffffff',symbolColor:'#cad3f5'})`);
-        assert.equal(messages.at(-1).color, "#00000000");
-        assert.equal(nativeCalls.at(-1).color, messages.at(-1).color);
-        assert.equal(nativeCalls.at(-1).height, 35);
-        assert.equal(await win.webContents.executeJavaScript("getComputedStyle(document.querySelector('.settings-modal-container')).boxShadow"), "none");
-    }
+        },
+    });
+    await win.loadURL("data:text/html," + encodeURIComponent(
+        '<html><head><style>body{margin:0}.settings-modal-backdrop{position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.3)}.settings-modal-container{position:absolute;inset:80px;background:white;box-shadow:0 25px 50px -12px rgba(0,0,0,.25)}</style></head><body><div class="settings-modal-backdrop"><div class="settings-modal-container"></div></div></body></html>',
+    ));
+    assert.equal(await win.webContents.executeJavaScript("getComputedStyle(document.querySelector('.settings-modal-container')).boxShadow"), "none");
     await closeTestWindow(win);
-    console.log("PASS: native loading centering/zoom/colors/radius/lifecycle and final sandboxed preload titlebar colors/height/settings shadow");
+
+    console.log("PASS: native loading controls alignment/centering/zoom/colors/radius/lifecycle and sandboxed preload settings shadow");
     app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });
